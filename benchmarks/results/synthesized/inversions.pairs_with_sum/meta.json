@@ -1,0 +1,166 @@
+{
+ "qualname": "pairs_with_sum",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/inversions.py",
+ "module": null,
+ "line": 14,
+ "signature": [
+  "list[int]",
+  "int"
+ ],
+ "return_type": "int",
+ "params": [
+  "xs",
+  "target"
+ ],
+ "source_hash": "6db6c6f3ae57419b387b65f5ca8b27aa150e39721b83d34c4625804e94a2a95f",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/inversions.py",
+  "qualname": "pairs_with_sum",
+  "source_hash": "6db6c6f3ae57419b387b65f5ca8b27aa150e39721b83d34c4625804e94a2a95f",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "list[int]",
+   "int"
+  ],
+  "return_type": "int"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/inversions.py",
+  "arg0": "benchmarks/python/inversions.py",
+  "id": "ae81e9bd112b01b5"
+ },
+ "economics": {
+  "est_saving_per_run": 0.6317491125333334,
+  "profiled_cumtime": 0.6768760420000001,
+  "profiled_ncalls": 6,
+  "measured_speedup": 9878.436511028754,
+  "opt_seconds": 40.873400999989826,
+  "est_saving_per_run_measured": 0.6768075214359164,
+  "break_even_runs": 60.39146981297242
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 4.65215924999211,
+   "cost_usd": 0.028516,
+   "build_seconds": 1.8323673339909874,
+   "validate_seconds": 11.215528499989887,
+   "speedup": 59.749866261294514
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 9.481177291003405,
+   "cost_usd": 0.041972,
+   "build_seconds": 2.263079500000458,
+   "validate_seconds": 11.429089125012979,
+   "speedup": 9878.436511028754
+  }
+ ],
+ "costs": {
+  "synth_seconds": 14.133336540995515,
+  "cost_usd": 0.070488,
+  "build_seconds": 4.095446833991446,
+  "validate_seconds": 22.644617625002866
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 59.749866261294514,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 9878.436511028754,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_f2366c77b5662a65",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/2579ffec90c598be61af/rit_f2366c77b5662a65.cpython-313-darwin.so",
+ "so_sha256": "d2633bf08a4ec9aca05faaa8a4361718eade61e22ee90029ebeb0fea443aece0",
+ "src_sha256": "0519f172477c833a46900464d9e049e46f69e56ef231f0b76ac6b5203344fedf",
+ "speedup": 9878.436511028754,
+ "bench": {
+  "samples": 6,
+  "python_seconds": 0.5721662079740781,
+  "native_seconds": 5.792072534305248e-05,
+  "speedup": 9878.436511028754,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": -153957.99709949642,
+  "per_call_python_us": 95361.03466234636,
+  "per_call_native_us": 9.65345422384208
+ },
+ "validation": {
+  "counts": {
+   "checked": 99,
+   "skipped_timeout": 0,
+   "native_fallback": 12,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 6
+   },
+   "edge": {
+    "n": 24
+   },
+   "hypothesis": {
+    "n": 69,
+    "max_examples": 69,
+    "seed": 0
+   },
+   "guard": {
+    "n": 26,
+    "bad": 0
+   },
+   "oracle": {
+    "n": 280,
+    "skipped_fallback": 20
+   }
+  },
+  "seconds": 11.429089125012979,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 95773,
+   "native_ok": 95742,
+   "guard_fallbacks": 31,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797080718.928389
+}

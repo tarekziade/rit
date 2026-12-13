@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rust-in-time"
+version = "0.1.0"
+description = "Rust in Time (RiT): an experimental adaptive Python runtime. Write Python. Run Rust."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["maturin>=1.5", "hypothesis>=6.100"]
+
+[project.optional-dependencies]
+ml = ["torch", "transformers", "datasets", "rouge-score"]
+dev = ["pytest"]
+
+[project.scripts]
+rit = "rust_in_time.cli:main"
+
+[tool.setuptools]
+packages = ["rust_in_time", "rust_in_time.providers"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

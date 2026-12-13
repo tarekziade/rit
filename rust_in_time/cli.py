@@ -1,0 +1,369 @@
+"""``rit`` command line.
+
+    rit app.py [args]          adaptive lifecycle: profile on first run, optimise
+                               (background), use cached natives on later runs
+    rit -m module [args]       same for a module
+    rit run app.py             run with cached optimisations only
+    rit profile app.py         profile (types, inputs, hotspots) without optimising
+    rit optimize [app.py]      synthesise / build / validate / cache
+    rit report [app.py]        profile, candidates, active optimisations, runs
+    rit cache list|show|disable|enable|rm|clear|gc
+    rit config get|set KEY [VALUE]
+    rit providers              list synthesis backends and availability
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+from . import cache
+from .config import env_flag, log, rit_home, sha256
+
+SUBCOMMANDS = {"run", "profile", "optimize", "report", "cache", "config", "providers", "help", "--help", "-h"}
+
+
+# ---------------------------------------------------------------------------
+# Targets and configuration
+# ---------------------------------------------------------------------------
+
+def target_of(argv: list[str]) -> tuple[dict, list[str]]:
+    if not argv:
+        raise SystemExit("rit: missing target (script path or -m module)")
+    if argv[0] == "-m":
+        if len(argv) < 2:
+            raise SystemExit("rit: -m requires a module name")
+        return {"kind": "module", "module": argv[1], "id": sha256("module:" + argv[1] + ":" + os.getcwd())[:16]}, argv[2:]
+    path = os.path.realpath(argv[0])
+    if not os.path.exists(path):
+        raise SystemExit(f"rit: can't open file '{argv[0]}': No such file")
+    return {"kind": "script", "path": path, "arg0": argv[0], "id": sha256("script:" + path)[:16]}, argv[1:]
+
+
+def profile_dir(target: dict) -> Path:
+    return rit_home() / "profiles" / target["id"]
+
+
+def config_path() -> Path:
+    return rit_home() / "config.json"
+
+
+def load_config() -> dict:
+    try:
+        return json.loads(config_path().read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def conf(key: str, default=None):
+    env = os.environ.get("RIT_" + key.upper())
+    if env is not None:
+        if env.lower() in ("1", "true", "yes", "on"):
+            return True
+        if env.lower() in ("0", "false", "no", "off"):
+            return False
+        return env
+    return load_config().get(key, default)
+
+
+# ---------------------------------------------------------------------------
+# Execution modes
+# ---------------------------------------------------------------------------
+
+def _execute(target: dict, args: list[str]) -> int:
+    from . import runtime
+
+    runtime.install_import_hook()
+    try:
+        if target["kind"] == "module":
+            runtime.run_module(target["module"], args)
+        else:
+            runtime.run_script(target["arg0"], args)
+        return 0
+    except SystemExit as e:
+        code = e.code
+        if code is None:
+            return 0
+        if isinstance(code, int):
+            return code
+        print(code, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    except BaseException:  # noqa: BLE001 - mirror the interpreter's behaviour
+        etype, value, tb = sys.exc_info()
+        # drop RiT's own frames from the traceback
+        while tb is not None and "rust_in_time" in tb.tb_frame.f_code.co_filename:
+            tb = tb.tb_next
+        traceback.print_exception(etype, value, tb)
+        return 1
+
+
+def cmd_run(target: dict, args: list[str]) -> int:
+    from . import runtime
+
+    t0 = time.perf_counter()
+    code = _execute(target, args)
+    _flush()
+    runtime.record_run(profile_dir(target), "run", time.perf_counter() - t0, code)
+    return code
+
+
+def cmd_profile(target: dict, args: list[str]) -> int:
+    from . import runtime  # noqa: F401 - import RiT itself before profiling starts
+    from . import optimizer, report  # noqa: F401
+    from .profiler import Profile, save_profile
+
+    with Profile() as p:
+        code = _execute(target, args)
+        _flush()
+    prof, samples = p.collect(target)
+    pd = profile_dir(target)
+    save_profile(prof, samples, pd)
+    runtime.record_run(pd, "profile", p.wall, code)
+    n_typed = sum(1 for f in prof["functions"] if "qualname" in f)
+    log(f"profiled in {p.wall:.2f}s: Python {prof['python_share']:.0%} / native {1 - prof['python_share']:.0%} "
+        f"of profiled time, {len(prof['functions'])} hot functions ({n_typed} with runtime types) -> {pd}")
+    return code
+
+
+def _flush():
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _optimize_options(ns_provider=None, allow_remote=None, share_inputs=None, strategies=None, only=None,
+                      retry=False, max_candidates=None):
+    from .optimizer import Options
+
+    provider = ns_provider or conf("provider")
+    if not provider:
+        return None
+    return Options(
+        provider=provider,
+        allow_remote=bool(allow_remote if allow_remote is not None else conf("allow_remote", False)),
+        share_inputs=bool(share_inputs if share_inputs is not None else conf("share_inputs", False)),
+        strategies=tuple((strategies or conf("strategies", "literal,optimized")).split(",")),
+        only=[q for o in (only or []) for q in o.split(",") if q],
+        retry=retry,
+        max_candidates=int(max_candidates or conf("max_candidates", 5)),
+    )
+
+
+def cmd_auto(target: dict, args: list[str]) -> int:
+    pd = profile_dir(target)
+    if (pd / "profile.json").exists() and not env_flag("RIT_REPROFILE"):
+        return cmd_run(target, args)
+    code = cmd_profile(target, args)
+    opts = _optimize_options()
+    if opts is None:
+        log("no synthesis provider configured; run `rit optimize --provider claude --allow-remote "
+            f"{target.get('arg0') or '-m ' + target.get('module', '')}` (or `rit config set provider ...`)")
+        return code
+    mode = conf("optimize_mode", "background")
+    if mode == "sync":
+        _run_optimize(pd, opts)
+    else:
+        logf = pd / "optimize.log"
+        cmdline = [sys.executable, "-m", "rust_in_time.cli", "optimize", "--profile-dir", str(pd)]
+        with open(logf, "ab") as lf:
+            subprocess.Popen(cmdline, stdout=lf, stderr=lf, stdin=subprocess.DEVNULL, start_new_session=True)
+        log(f"optimising in the background with {opts.provider} (log: {logf}); later runs use the results")
+    return code
+
+
+def _run_optimize(pd: Path, opts) -> int:
+    from .optimizer import ConsentError, optimize
+    from .providers import ProviderError
+
+    try:
+        rep = optimize(pd, opts)
+    except (ConsentError, ProviderError) as e:
+        log(str(e))
+        return 2
+    log(f"optimisation finished in {rep['seconds']:.0f}s: {len(rep['optimized'])} active, "
+        f"{len(rep['rejected'])} rejected")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Subcommands
+# ---------------------------------------------------------------------------
+
+def _latest_profile_dir() -> Path | None:
+    root = rit_home() / "profiles"
+    dirs = [d for d in root.glob("*") if (d / "profile.json").exists()] if root.exists() else []
+    return max(dirs, key=lambda d: (d / "profile.json").stat().st_mtime) if dirs else None
+
+
+def cmd_optimize(argv: list[str]) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="rit optimize")
+    ap.add_argument("target", nargs="*", help="script path or -m module (default: most recent profile)")
+    ap.add_argument("--profile-dir")
+    ap.add_argument("--provider", help="claude[:model] | anthropic[:model] | ollama:<model> | manual:<dir>")
+    ap.add_argument("--allow-remote", action="store_true", default=None,
+                    help="consent to sending function source to a remote model")
+    ap.add_argument("--share-inputs", action="store_true", default=None,
+                    help="also send representative recorded inputs (off by default)")
+    ap.add_argument("--strategies", help="comma separated: literal,optimized")
+    ap.add_argument("--only", action="append", help="optimise only these functions (comma-separated or repeatable); overrides the cost model")
+    ap.add_argument("--retry", action="store_true", help="re-synthesise even if a cache entry exists")
+    ap.add_argument("--max-candidates", type=int)
+    ns = ap.parse_args(argv)
+    if ns.profile_dir:
+        pd = Path(ns.profile_dir)
+    elif ns.target:
+        t = ns.target if ns.target[0] != "-m" else ns.target
+        pd = profile_dir(target_of(t)[0])
+    else:
+        pd = _latest_profile_dir()
+    if pd is None or not (pd / "profile.json").exists():
+        log("no profile found; run `rit profile <script>` first")
+        return 2
+    opts = _optimize_options(ns.provider, ns.allow_remote, ns.share_inputs, ns.strategies, ns.only, ns.retry,
+                             ns.max_candidates)
+    if opts is None:
+        log("no provider: pass --provider (claude, anthropic, ollama:<model>, manual:<dir>)")
+        return 2
+    return _run_optimize(pd, opts)
+
+
+def cmd_report(argv: list[str]) -> int:
+    from .report import report
+
+    pd = profile_dir(target_of(argv)[0]) if argv else _latest_profile_dir()
+    if pd is None or not (pd / "profile.json").exists():
+        log("no profile found")
+        return 2
+    print(report(pd))
+    return 0
+
+
+def cmd_cache(argv: list[str]) -> int:
+    sub = argv[0] if argv else "list"
+    rest = argv[1:]
+    if sub == "list":
+        rows = cache.all_entries()
+        if not rows:
+            print("cache is empty")
+        for m in rows:
+            sig = ", ".join(m.get("signature", []))
+            sp = f"{m['speedup']:.2f}x" if m.get("speedup") else "-"
+            print(f"{m['key']}  {m.get('status', '?'):8s} {sp:>8s}  {m.get('qualname')}({sig})  "
+                  f"[{m.get('strategy', '-')}]  {m.get('file')}")
+        return 0
+    if sub in ("show", "disable", "enable", "rm") and not rest:
+        log(f"usage: rit cache {sub} KEY")
+        return 2
+    if sub == "show":
+        m = cache.load_meta(rest[0])
+        if m is None:
+            log("no such entry")
+            return 1
+        print(json.dumps({k: v for k, v in m.items() if k != "attempts"}, indent=1, default=str))
+        gen = cache.entry_dir(rest[0]) / "generated.rs"
+        if gen.exists():
+            print(f"\n// ---- generated.rs ({gen}) ----\n" + gen.read_text())
+        return 0
+    if sub == "disable":
+        return 0 if cache.set_status(rest[0], "disabled", "user") else 1
+    if sub == "enable":
+        m = cache.load_meta(rest[0])
+        if not m or not m.get("so"):
+            log("entry has no artifact to enable")
+            return 1
+        return 0 if cache.set_status(rest[0], "active", "user") else 1
+    if sub == "rm":
+        return 0 if cache.remove(rest[0]) else 1
+    if sub == "clear":
+        n = cache.clear()
+        log(f"removed {n} entries")
+        return 0
+    if sub == "gc":
+        n = cache.gc_stale()
+        log(f"removed {n} stale entries")
+        return 0
+    log(f"unknown cache command {sub!r}")
+    return 2
+
+
+def cmd_config(argv: list[str]) -> int:
+    c = load_config()
+    if not argv or argv[0] == "get":
+        print(json.dumps(c if len(argv) < 2 else c.get(argv[1]), indent=1))
+        return 0
+    if argv[0] == "set" and len(argv) == 3:
+        v: object = argv[2]
+        if argv[2].lower() in ("true", "false"):
+            v = argv[2].lower() == "true"
+        c[argv[1]] = v
+        config_path().write_text(json.dumps(c, indent=1))
+        return 0
+    if argv[0] == "unset" and len(argv) == 2:
+        c.pop(argv[1], None)
+        config_path().write_text(json.dumps(c, indent=1))
+        return 0
+    log("usage: rit config get [KEY] | set KEY VALUE | unset KEY")
+    return 2
+
+
+def cmd_providers() -> int:
+    from .providers import PROVIDERS
+
+    for name, cls in PROVIDERS.items():
+        p = cls(None)
+        ok, why = p.available()
+        print(f"{name:10s} {'remote' if p.remote else 'local ':6s} {'available' if ok else 'unavailable: ' + why}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] in ("help", "--help", "-h"):
+        print(__doc__)
+        return 0
+    if argv[0] == "--version":
+        from . import __version__
+
+        print(f"rit {__version__}")
+        return 0
+    cmd = argv[0]
+    if cmd not in SUBCOMMANDS:
+        t, a = target_of(argv)
+        return cmd_auto(t, a)
+    rest = argv[1:]
+    if cmd == "run":
+        t, a = target_of(rest)
+        return cmd_run(t, a)
+    if cmd == "profile":
+        t, a = target_of(rest)
+        return cmd_profile(t, a)
+    if cmd == "optimize":
+        return cmd_optimize(rest)
+    if cmd == "report":
+        return cmd_report(rest)
+    if cmd == "cache":
+        return cmd_cache(rest)
+    if cmd == "config":
+        return cmd_config(rest)
+    if cmd == "providers":
+        return cmd_providers()
+    return 2
+
+
+def entry() -> None:
+    sys.exit(main())
+
+
+if __name__ == "__main__":
+    entry()

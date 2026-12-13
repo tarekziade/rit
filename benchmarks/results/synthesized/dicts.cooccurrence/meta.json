@@ -1,0 +1,166 @@
+{
+ "qualname": "cooccurrence",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/dicts.py",
+ "module": null,
+ "line": 21,
+ "signature": [
+  "list[int]",
+  "int"
+ ],
+ "return_type": "dict[int, int]",
+ "params": [
+  "ids",
+  "window"
+ ],
+ "source_hash": "63349e90df672452e4de94ca93d108567867dd754a20aa959e8ba20726f96fc1",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/dicts.py",
+  "qualname": "cooccurrence",
+  "source_hash": "63349e90df672452e4de94ca93d108567867dd754a20aa959e8ba20726f96fc1",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "list[int]",
+   "int"
+  ],
+  "return_type": "dict[int, int]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/dicts.py",
+  "arg0": "benchmarks/python/dicts.py",
+  "id": "fa2b5835558bdae5"
+ },
+ "economics": {
+  "est_saving_per_run": 1.1096743792000003,
+  "profiled_cumtime": 1.1889371670000002,
+  "profiled_ncalls": 1,
+  "measured_speedup": 60.578990013027294,
+  "opt_seconds": 106.85501112500788,
+  "est_saving_per_run_measured": 1.169310937398874,
+  "break_even_runs": 91.38288859480464
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 7.180765417011571,
+   "cost_usd": 0.0169184,
+   "build_seconds": 1.948426125003607,
+   "validate_seconds": 39.08136304200161,
+   "speedup": 14.992049808676358
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 19.281841832998907,
+   "cost_usd": 0.063232,
+   "build_seconds": 2.6704128330020467,
+   "validate_seconds": 36.69220187499013,
+   "speedup": 60.578990013027294
+  }
+ ],
+ "costs": {
+  "synth_seconds": 26.46260725001048,
+  "cost_usd": 0.0801504,
+  "build_seconds": 4.618838958005654,
+  "validate_seconds": 75.77356491699175
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 14.992049808676358,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 60.578990013027294,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_c57a025a26b905e6",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/77c1c178672e04dce1e3/rit_c57a025a26b905e6.cpython-313-darwin.so",
+ "so_sha256": "d60a8bb53116a68e42ac4e3d11d4e2f878156e9ed9f0df33c8a27d42710e53c4",
+ "src_sha256": "b8aaaface392ff06205c64df4b72d01d3627a954155d288c789c9ae018f7d986",
+ "speedup": 60.578990013027294,
+ "bench": {
+  "samples": 1,
+  "python_seconds": 0.536413083988009,
+  "native_seconds": 0.008854771000187611,
+  "speedup": 60.578990013027294,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": -12713291.012914851,
+  "per_call_python_us": 536413.083988009,
+  "per_call_native_us": 8854.771000187611
+ },
+ "validation": {
+  "counts": {
+   "checked": 59,
+   "skipped_timeout": 6,
+   "native_fallback": 8,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 1
+   },
+   "edge": {
+    "n": 24
+   },
+   "hypothesis": {
+    "n": 40,
+    "max_examples": 40,
+    "seed": 0
+   },
+   "guard": {
+    "n": 26,
+    "bad": 0
+   },
+   "oracle": {
+    "n": 269,
+    "skipped_fallback": 31
+   }
+  },
+  "seconds": 36.69220187499013,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 54,
+   "native_ok": 23,
+   "guard_fallbacks": 31,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797080859.1551738
+}

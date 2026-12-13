@@ -1,0 +1,56 @@
+{
+ "stages": {
+  "replay": {
+   "n": 1
+  },
+  "edge": {
+   "n": 6
+  },
+  "hypothesis": {
+   "n": 40,
+   "max_examples": 40,
+   "seed": 0
+  },
+  "guard": {
+   "n": 13,
+   "bad": 0
+  },
+  "oracle": {
+   "n": 292,
+   "skipped_fallback": 8
+  }
+ },
+ "counts": {
+  "checked": 47,
+  "skipped_timeout": 0,
+  "native_fallback": 0,
+  "panics": 0,
+  "exceptions_matched": 0
+ },
+ "failures": [],
+ "impure": null,
+ "correct": true,
+ "bench": {
+  "samples": 1,
+  "python_seconds": 0.10097374999895692,
+  "native_seconds": 0.034404582998831756,
+  "speedup": 2.934892424139702,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": 6827167.002484202,
+  "per_call_python_us": 100973.74999895692,
+  "per_call_native_us": 34404.58299883176
+ },
+ "stats": {
+  "calls": 23,
+  "native_ok": 5,
+  "guard_fallbacks": 18,
+  "runtime_fallbacks": 0,
+  "panics": 0,
+  "raised": 0,
+  "shadow_checks": 0,
+  "shadow_mismatches": 0,
+  "disabled": false
+ },
+ "seconds": 3.745968334013014,
+ "sandbox": "sandbox-exec"
+}

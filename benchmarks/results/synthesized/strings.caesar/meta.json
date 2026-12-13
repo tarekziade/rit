@@ -1,0 +1,162 @@
+{
+ "qualname": "caesar",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/strings.py",
+ "module": null,
+ "line": 22,
+ "signature": [
+  "str",
+  "int"
+ ],
+ "return_type": "str",
+ "params": [
+  "text",
+  "shift"
+ ],
+ "source_hash": "4e421fef29e81a1c7b648897cca6cac570a8f3894af0c6752611759732606f8a",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/strings.py",
+  "qualname": "caesar",
+  "source_hash": "4e421fef29e81a1c7b648897cca6cac570a8f3894af0c6752611759732606f8a",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "str",
+   "int"
+  ],
+  "return_type": "str"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/strings.py",
+  "arg0": "benchmarks/python/strings.py",
+  "id": "c46fc81c27adcb8b"
+ },
+ "economics": {
+  "est_saving_per_run": 1.8170308453333335,
+  "profiled_cumtime": 1.9476491200000001,
+  "profiled_ncalls": 2500,
+  "measured_speedup": 160.17859696029367,
+  "opt_seconds": 17.8852382490295,
+  "est_saving_per_run_measured": 1.9354898855144915,
+  "break_even_runs": 9.240677713113055
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 4.9232537080097245,
+   "cost_usd": 0.028892,
+   "build_seconds": 1.6614557919965591,
+   "validate_seconds": 1.5560237080062507,
+   "speedup": 52.58866909296319
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 6.431730167008936,
+   "cost_usd": 0.033612,
+   "build_seconds": 1.71417841600487,
+   "validate_seconds": 1.5985964580031577,
+   "speedup": 160.17859696029367
+  }
+ ],
+ "costs": {
+  "synth_seconds": 11.354983875018661,
+  "cost_usd": 0.062504,
+  "build_seconds": 3.375634208001429,
+  "validate_seconds": 3.1546201660094084
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 52.58866909296319,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 160.17859696029367,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_9027072695db2261",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/b43db80aa64f17d31d97/rit_9027072695db2261.cpython-313-darwin.so",
+ "so_sha256": "915948ee0e0e682312ce572ce434f8e7a051dc02aa9ad31e7ba2e6607c2f4aaf",
+ "src_sha256": "2868db8d7aa9912b0cf42769a1e72c6e0b1d4680a6ec22f3e5f8d90fb9760fc1",
+ "speedup": 160.17859696029367,
+ "bench": {
+  "samples": 1,
+  "python_seconds": 0.0001274013671945795,
+  "native_seconds": 7.953707275021316e-07,
+  "speedup": 160.17859696029367,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": 116.85938261507545,
+  "per_call_python_us": 127.4013671945795,
+  "per_call_native_us": 0.7953707275021316
+ },
+ "validation": {
+  "counts": {
+   "checked": 560,
+   "skipped_timeout": 0,
+   "native_fallback": 5,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 24
+   },
+   "edge": {
+    "n": 36
+   },
+   "hypothesis": {
+    "n": 500,
+    "max_examples": 500,
+    "seed": 0
+   },
+   "guard": {
+    "n": 26,
+    "bad": 0
+   }
+  },
+  "seconds": 1.5985964580031577,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 195396,
+   "native_ok": 193877,
+   "guard_fallbacks": 1519,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797080197.5821922
+}

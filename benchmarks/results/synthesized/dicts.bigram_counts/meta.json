@@ -1,0 +1,163 @@
+{
+ "qualname": "bigram_counts",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/dicts.py",
+ "module": null,
+ "line": 4,
+ "signature": [
+  "list[str]"
+ ],
+ "return_type": "dict[str, int]",
+ "params": [
+  "tokens"
+ ],
+ "source_hash": "3f65f4af5d78fe25fa1b766e89218da0dc282312736fd24992ad5be62675f6f0",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/dicts.py",
+  "qualname": "bigram_counts",
+  "source_hash": "3f65f4af5d78fe25fa1b766e89218da0dc282312736fd24992ad5be62675f6f0",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "list[str]"
+  ],
+  "return_type": "dict[str, int]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/dicts.py",
+  "arg0": "benchmarks/python/dicts.py",
+  "id": "fa2b5835558bdae5"
+ },
+ "economics": {
+  "est_saving_per_run": 0.27683296746666664,
+  "profiled_cumtime": 0.296607083,
+  "profiled_ncalls": 1,
+  "measured_speedup": 3.1644620980764313,
+  "opt_seconds": 24.794643625995377,
+  "est_saving_per_run_measured": 0.20287643500762956,
+  "break_even_runs": 122.21549350994327
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 4.023994875009521,
+   "cost_usd": 0.0099972,
+   "build_seconds": 2.558405000003404,
+   "validate_seconds": 4.625805624993518,
+   "speedup": 2.8449750682268786
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 7.05341941700317,
+   "cost_usd": 0.034884,
+   "build_seconds": 1.8366284999938216,
+   "validate_seconds": 4.696390208991943,
+   "speedup": 3.1644620980764313
+  }
+ ],
+ "costs": {
+  "synth_seconds": 11.07741429201269,
+  "cost_usd": 0.044881199999999996,
+  "build_seconds": 4.395033499997226,
+  "validate_seconds": 9.322195833985461
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 2.8449750682268786,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 3.1644620980764313,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_62285102cf70bc0c",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/eb8d7a7353a5de641d25/rit_62285102cf70bc0c.cpython-313-darwin.so",
+ "so_sha256": "5d923bd0ddf81ecf542b803afc1df8b8fc672a3b5800f4c1e585826b42bf64e1",
+ "src_sha256": "2ade1f64bc93950d9c1f141d04b739be19383b4a481aa1cb72100143fb23f9b9",
+ "speedup": 3.1644620980764313,
+ "bench": {
+  "samples": 1,
+  "python_seconds": 0.15589208299934398,
+  "native_seconds": 0.04926337499637157,
+  "speedup": 3.1644620980764313,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": -4908125.003566965,
+  "per_call_python_us": 155892.08299934398,
+  "per_call_native_us": 49263.37499637157
+ },
+ "validation": {
+  "counts": {
+   "checked": 47,
+   "skipped_timeout": 0,
+   "native_fallback": 0,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 1
+   },
+   "edge": {
+    "n": 6
+   },
+   "hypothesis": {
+    "n": 40,
+    "max_examples": 40,
+    "seed": 0
+   },
+   "guard": {
+    "n": 13,
+    "bad": 0
+   },
+   "oracle": {
+    "n": 300,
+    "skipped_fallback": 0
+   }
+  },
+  "seconds": 4.696390208991943,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 23,
+   "native_ok": 5,
+   "guard_fallbacks": 18,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797080884.55717
+}

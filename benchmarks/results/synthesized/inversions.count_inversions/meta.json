@@ -1,0 +1,163 @@
+{
+ "qualname": "count_inversions",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/inversions.py",
+ "module": null,
+ "line": 4,
+ "signature": [
+  "list[int]"
+ ],
+ "return_type": "int",
+ "params": [
+  "xs"
+ ],
+ "source_hash": "9fe23acc399bc887ab149b827c6f75d689c952d602cb0cd702f0c42db6adc735",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/inversions.py",
+  "qualname": "count_inversions",
+  "source_hash": "9fe23acc399bc887ab149b827c6f75d689c952d602cb0cd702f0c42db6adc735",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "list[int]"
+  ],
+  "return_type": "int"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/inversions.py",
+  "arg0": "benchmarks/python/inversions.py",
+  "id": "ae81e9bd112b01b5"
+ },
+ "economics": {
+  "est_saving_per_run": 0.7177288684,
+  "profiled_cumtime": 0.768997209,
+  "profiled_ncalls": 6,
+  "measured_speedup": 3091.07745027168,
+  "opt_seconds": 32.582108916016296,
+  "est_saving_per_run_measured": 0.7687484293361542,
+  "break_even_runs": 42.38331770531523
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 4.033028749996447,
+   "cost_usd": 0.02384,
+   "build_seconds": 2.2538600830012,
+   "validate_seconds": 7.562788917013677,
+   "speedup": 364.62220505290634
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 9.041268125001807,
+   "cost_usd": 0.041056,
+   "build_seconds": 2.3715551659988705,
+   "validate_seconds": 7.319607875004294,
+   "speedup": 3091.07745027168
+  }
+ ],
+ "costs": {
+  "synth_seconds": 13.074296874998254,
+  "cost_usd": 0.06489600000000001,
+  "build_seconds": 4.625415249000071,
+  "validate_seconds": 14.882396792017971
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 364.62220505290634,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 3091.07745027168,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_092b86899c6fadef",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/164e84f940d3635afa15/rit_092b86899c6fadef.cpython-313-darwin.so",
+ "so_sha256": "f70321ad5ed74fb6572ecbb9cff6b9f7db8b2a7c3c5f5d32bd8a20fc437b9b08",
+ "src_sha256": "3ea785852cdbd71be655a2f9575158d8636e5dc77e02c4b0fd594a9ad7a52843",
+ "speedup": 3091.07745027168,
+ "bench": {
+  "samples": 6,
+  "python_seconds": 0.6350399589864537,
+  "native_seconds": 0.00020544291406565662,
+  "speedup": 3091.07745027168,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": 682000.0126026571,
+  "per_call_python_us": 105839.99316440895,
+  "per_call_native_us": 34.240485677609435
+ },
+ "validation": {
+  "counts": {
+   "checked": 74,
+   "skipped_timeout": 0,
+   "native_fallback": 6,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 6
+   },
+   "edge": {
+    "n": 6
+   },
+   "hypothesis": {
+    "n": 62,
+    "max_examples": 62,
+    "seed": 0
+   },
+   "guard": {
+    "n": 13,
+    "bad": 0
+   },
+   "oracle": {
+    "n": 281,
+    "skipped_fallback": 19
+   }
+  },
+  "seconds": 7.319607875004294,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 35856,
+   "native_ok": 35838,
+   "guard_fallbacks": 18,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797080677.827639
+}

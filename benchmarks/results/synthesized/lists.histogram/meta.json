@@ -1,0 +1,172 @@
+{
+ "qualname": "histogram",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+ "module": "__main__",
+ "line": 16,
+ "signature": [
+  "list[float]",
+  "int",
+  "float",
+  "float"
+ ],
+ "return_type": "list[int]",
+ "params": [
+  "xs",
+  "bins",
+  "lo",
+  "hi"
+ ],
+ "source_hash": "51c06c25fc614d51ce6f7a9e621168a2dc9416a04aaa71ccf81c67d8aa1fc153",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+  "qualname": "histogram",
+  "source_hash": "51c06c25fc614d51ce6f7a9e621168a2dc9416a04aaa71ccf81c67d8aa1fc153",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "list[float]",
+   "int",
+   "float",
+   "float"
+  ],
+  "return_type": "list[int]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+  "arg0": "benchmarks/python/lists.py",
+  "id": "b0e1087f06a05648"
+ },
+ "economics": {
+  "est_saving_per_run": 0.11652989586666666,
+  "profiled_cumtime": 0.124853792,
+  "profiled_ncalls": 1,
+  "measured_speedup": 26.54333305106244,
+  "opt_seconds": 156.85744525100745,
+  "est_saving_per_run_measured": 0.12015001980380241,
+  "break_even_runs": 1305.5132700531053
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 14.226985250003054,
+   "cost_usd": 0.0311718,
+   "build_seconds": 2.4291353750013513,
+   "validate_seconds": 58.6085425420024,
+   "speedup": 20.98908049392979
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 20.81248074999894,
+   "cost_usd": 0.046427800000000005,
+   "build_seconds": 2.50557624999783,
+   "validate_seconds": 58.274725084003876,
+   "speedup": 26.54333305106244
+  }
+ ],
+ "costs": {
+  "synth_seconds": 35.039466000001994,
+  "cost_usd": 0.0775996,
+  "build_seconds": 4.934711624999181,
+  "validate_seconds": 116.88326762600627
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 20.98908049392979,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 26.54333305106244,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_4dce0c7b0b01fd90",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/5ddd70a81419ae7e8a0f/rit_4dce0c7b0b01fd90.cpython-313-darwin.so",
+ "so_sha256": "fe6d865798c6679831fb4750c6b479c3e44059303876c67478eaa7ded4ba4920",
+ "src_sha256": "5f99728bad21a6e87a5fb99ed3b183095f139053262c04885b4decd0bed1311a",
+ "speedup": 26.54333305106244,
+ "bench": {
+  "samples": 1,
+  "python_seconds": 0.09138841700041667,
+  "native_seconds": 0.0034429895003995625,
+  "speedup": 26.54333305106244,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": 1263083.002413623,
+  "per_call_python_us": 91388.41700041667,
+  "per_call_native_us": 3442.9895003995625
+ },
+ "validation": {
+  "counts": {
+   "checked": 93,
+   "skipped_timeout": 0,
+   "native_fallback": 8,
+   "panics": 0,
+   "exceptions_matched": 26
+  },
+  "stages": {
+   "replay": {
+    "n": 1
+   },
+   "edge": {
+    "n": 52
+   },
+   "hypothesis": {
+    "n": 40,
+    "max_examples": 40,
+    "seed": 0
+   },
+   "guard": {
+    "n": 52,
+    "bad": 0
+   },
+   "oracle": {
+    "n": 300,
+    "skipped_fallback": 0
+   }
+  },
+  "seconds": 58.274725084003876,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 104,
+   "native_ok": 47,
+   "guard_fallbacks": 57,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797081664.277007
+}

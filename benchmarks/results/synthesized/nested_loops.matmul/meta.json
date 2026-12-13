@@ -1,0 +1,162 @@
+{
+ "qualname": "matmul",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/nested_loops.py",
+ "module": null,
+ "line": 4,
+ "signature": [
+  "list[list[float]]",
+  "list[list[float]]"
+ ],
+ "return_type": "list[list[float]]",
+ "params": [
+  "a",
+  "b"
+ ],
+ "source_hash": "37b639cb3eeb246a8125de4410500a5d2929747b90d18e36d6adfb5386570c21",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/nested_loops.py",
+  "qualname": "matmul",
+  "source_hash": "37b639cb3eeb246a8125de4410500a5d2929747b90d18e36d6adfb5386570c21",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "list[list[float]]",
+   "list[list[float]]"
+  ],
+  "return_type": "list[list[float]]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/nested_loops.py",
+  "arg0": "benchmarks/python/nested_loops.py",
+  "id": "22b9723c5290157e"
+ },
+ "economics": {
+  "est_saving_per_run": 0.23487162333333333,
+  "profiled_cumtime": 0.2516485,
+  "profiled_ncalls": 1,
+  "measured_speedup": 112.82814974304495,
+  "opt_seconds": 33.14528516599967,
+  "est_saving_per_run_measured": 0.24941813018029538,
+  "break_even_runs": 132.89044041040694
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 7.0191727920027915,
+   "cost_usd": 0.034592,
+   "build_seconds": 2.3656965830014087,
+   "validate_seconds": 5.432981457997812,
+   "speedup": 24.189948207404857
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 10.905095374997472,
+   "cost_usd": 0.044396000000000005,
+   "build_seconds": 2.120436500001233,
+   "validate_seconds": 5.301902457998949,
+   "speedup": 112.82814974304495
+  }
+ ],
+ "costs": {
+  "synth_seconds": 17.924268167000264,
+  "cost_usd": 0.078988,
+  "build_seconds": 4.486133083002642,
+  "validate_seconds": 10.734883915996761
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 24.189948207404857,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 112.82814974304495,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_54922eb25b728acc",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/7638f1dad29689d111d7/rit_54922eb25b728acc.cpython-313-darwin.so",
+ "so_sha256": "39a2b082225be02fcdea6154e4971960e22682a5d7f18705d7985061af77f48b",
+ "src_sha256": "2abb238bb6540a394b0f99ec284d66899607b5db30a34e480d346f5d70a39591",
+ "speedup": 112.82814974304495,
+ "bench": {
+  "samples": 1,
+  "python_seconds": 0.2407893750059884,
+  "native_seconds": 0.002134124999429332,
+  "speedup": 112.82814974304495,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": -66000.99732168019,
+  "per_call_python_us": 240789.3750059884,
+  "per_call_native_us": 2134.124999429332
+ },
+ "validation": {
+  "counts": {
+   "checked": 53,
+   "skipped_timeout": 0,
+   "native_fallback": 0,
+   "panics": 0,
+   "exceptions_matched": 29
+  },
+  "stages": {
+   "replay": {
+    "n": 1
+   },
+   "edge": {
+    "n": 12
+   },
+   "hypothesis": {
+    "n": 40,
+    "max_examples": 40,
+    "seed": 0
+   },
+   "guard": {
+    "n": 28,
+    "bad": 0
+   }
+  },
+  "seconds": 5.301902457998949,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 126,
+   "native_ok": 93,
+   "guard_fallbacks": 33,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797080138.63489
+}

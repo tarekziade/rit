@@ -1,0 +1,107 @@
+{
+ "qualname": "encode",
+ "file": "/Users/tarek/Dev/rit/benchmarks/pytorch/preprocess.py",
+ "module": "__main__",
+ "line": 14,
+ "signature": [
+  "str",
+  "dict[str, int]",
+  "int"
+ ],
+ "return_type": "list[int]",
+ "params": [
+  "text",
+  "vocab",
+  "max_len"
+ ],
+ "source_hash": "e3f3cf91d778feaedc89f4e867e6f5599936746a018cd715f79cc32b881cafbe",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/pytorch/preprocess.py",
+  "qualname": "encode",
+  "source_hash": "e3f3cf91d778feaedc89f4e867e6f5599936746a018cd715f79cc32b881cafbe",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "str",
+   "dict[str, int]",
+   "int"
+  ],
+  "return_type": "list[int]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/pytorch/preprocess.py",
+  "arg0": "benchmarks/pytorch/preprocess.py",
+  "id": "361efa47b6e881e1"
+ },
+ "economics": {
+  "est_saving_per_run": 0.17733779040000003,
+  "profiled_cumtime": 0.19797620400000002,
+  "profiled_ncalls": 24000
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 10.26381274999585,
+   "cost_usd": 0.042272000000000004,
+   "build_seconds": 2.2476934579899535,
+   "validate_seconds": 5.322809790988686,
+   "speedup": 0.7464508561082493
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 11.52301695899223,
+   "cost_usd": 0.045536,
+   "build_seconds": 1.675254166009836,
+   "validate_seconds": 5.647651084000245,
+   "speedup": 0.8065735355242908
+  }
+ ],
+ "costs": {
+  "synth_seconds": 21.78682970898808,
+  "cost_usd": 0.087808,
+  "build_seconds": 3.9229476239997894,
+  "validate_seconds": 10.97046087498893
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 0.7464508561082493,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 0.8065735355242908,
+   "attempt": 1
+  }
+ },
+ "status": "rejected",
+ "reason": "best speedup 0.81x below threshold 1.2x",
+ "updated": 1797084980.250365
+}

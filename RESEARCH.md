@@ -1,0 +1,462 @@
+# Rust in Time — research notes
+
+*Optimize the execution, not the expression.*
+
+This document is the running research log of RiT: what exists already, what we hypothesised,
+how we measured, what we found (including negative results), and what to do next. All numbers
+come from scripts in `benchmarks/` (raw JSON in `benchmarks/results/`); nothing is estimated
+unless explicitly labelled as such.
+
+Environment for every result below unless stated otherwise: Apple M5 (10 cores, 32 GB), macOS
+26, CPython 3.13.11, PyTorch 2.15.0, Transformers 5.26.0, rustc 1.98.0, PyO3 0.30.1. Synthesis
+backend: Claude Code CLI (`claude -p`, tools disabled), model `claude-opus-5-5`.
+
+## Summary of findings (2026-12-13)
+
+* **The mechanism works end to end on unmodified programs.** On 6 pure-Python workloads, RiT
+  automatically selected 13 hot functions, and Claude-synthesized Rust passed validation for all
+  13. The first synthesis pass lost 5 of them to RiT bugs (missing benchmark samples, an
+  unbounded validator), which were fixed before the reruns. Subsequent runs used the natives
+  automatically and produced byte-identical output, at **3.1×–35.9× end-to-end** (median of 7,
+  interleaved). Measured cost: **$0.09–$0.25 and 50–285 s of machine time per workload**, with a
+  break-even of **65–567 runs**.
+* **Asking for a better algorithm beats asking for a translation** (H2 supported). On the same
+  recorded inputs, the geometric-mean per-call speedup over CPython is 16.3× for literal
+  translation and 56.3× for the "optimized" strategy. On 7 of 13 functions the agent changed the
+  algorithm (O(n²)→O(n log n) inversions, O(n²)→O(n) pair counting, a segmented sieve, a
+  loop-interchanged matmul), and the N-version oracle checked those changes at sizes where CPython
+  is too slow to serve as the reference.
+* **The LLM-written Rust beats a deterministic type-specialized compiler.** With observed types
+  as annotations, mypyc gives a 2.5× geomean; literal Rust beats mypyc on 12 of 13 functions
+  (6.5× geomean ratio). mypyc wins on `run_length` (3.8× vs 3.0×).
+* **Transformers: no meaningful acceleration of generation** (H6 falsified for decoding). RiT
+  found exactly one eligible function in Transformers, `fetch__all__`, which runs at import time.
+  It went native inside the unmodified library: 3,421/3,421 calls, identical output, and
+  `import transformers` became **57 ms (6.5 %) faster**. End-to-end `generate.py` and
+  per-token latency did not change within noise, on CPU or MPS, with or without `torch.compile`.
+  During decoding, Python overhead is real (25 % of CPU time on CPU, 46 % of wall time on MPS),
+  but it all sits in `nn.Module` dispatch and `forward` methods that operate on tensors. That is
+  outside RiT's function model and is exactly what `torch.compile` removes (MPS batch 1:
+  0.605 s → 0.447 s).
+* **A real ML evaluation pipeline does speed up** (experiment 1 of §10, run 2026-12-13). An
+  unmodified ROUGE evaluation of the Lead-3 baseline on the full CNN/DailyMail test set
+  (`datasets` + Google's `rouge_score`) ran **2.48× faster end to end** (7.42 s → 3.00 s).
+  With stemming on it ran 1.42× faster (14.1 s → 9.9 s). All four ROUGE scores were identical,
+  RiT found the two hotspots inside `rouge_score` on its own, and they cost $0.15 and 64 s,
+  paying back after 15 runs at the *default* cost-model settings.
+* **RiT and `torch.compile` coexist** (no graph breaks, identical outputs; the native is used
+  eagerly while Dynamo traces the Python original), but they add nothing to each other on these
+  workloads.
+* **The gates rejected what they should.** Tensor-typed and method hot spots were never
+  selected. Of the three preprocessing helpers in the PyTorch workload, all were synthesized
+  correctly, and all were rejected by the measured speedup gate (0.57×, 0.81×, 0.85×): converting
+  each list element across the boundary (≈2 ns/element) costs as much as the C-level work
+  CPython already does on it.
+
+## 1. Prior art and where RiT stands
+
+Full review with URLs and verification notes: [`docs/prior-art.md`](docs/prior-art.md)
+(accessed 2026-12-12). Summary:
+
+| system | what it actually does | relation to RiT |
+|---|---|---|
+| **fast-anything** (EL4CTEO, 2026-11) | cProfile → purity check → record ≤500 real calls → coding agent writes PyO3 crate → replay + edge cases + held-out calls → benchmark gate → **edits the source file** with `f = _load() or f` | Same core loop. Already solved: agent porting, differential replay, gates. Verified in `src/python.rs::shim`: no per-call guard, import-time fallback only, skips `site-packages`. |
+| **Rust Anything** (erkamyaman, 2026-11) | record / agent-port / diff / gate / fuzz / shadow, migration-oriented, edits files | Already solved for record/replay validation. Python evidence: CPython `colorsys`. |
+| **Codeflash** | LLM rewrites *Python* source (algorithmic), validated by generated/replay tests, delivered as PRs | Already solved: LLM-found algorithmic improvements validated by tests. |
+| **Rextio** | deterministic AOT typed-Python → Rust/PyO3, runtime fallback/demotion, no LLM | Deterministic baseline idea; reports ~1.02× on a PyTorch MLP. |
+| **Imre** (Astral) | AOT typed-Python → LLVM standalone binaries, no fallback | Not a runtime. |
+| **agentic-compiler** (PyPI) | advertises runtime profile→compile→hot-swap; Rust path is a stub, Numba path real, no LLM | Concept advertised before; not implemented for Rust. |
+| Numba / PyPy / CPython JIT / Dynamo+Inductor | guarded type specialisation, deopt, persistent compile caches | Already solved for deterministic compilation. RiT reuses the guard/dispatch/cache-key vocabulary. |
+| PIE, AlphaDev, STOKE, Souper, VERT, Syzygy | LLM/search-based optimisation and translation, testing then verification | Methodological prior art; VERT (Kani bounded model checking) is the obvious next validation tier. |
+
+**Claims RiT does not make**: first LLM Python→Rust porting; first differential validation of
+LLM ports; proof of equivalence; being a JIT; general PyTorch/Transformers speedups; novel
+persistent compile caching.
+
+**Candidate differentiators** (to our knowledge as of 2026-12-12, each tested below):
+
+1. Transparent installation into an *unmodified* process — including third-party
+   `site-packages` code — with no source edits (import-time AST wiring, §5).
+2. Per-call exact-type guards in native code with Python fallback, runtime fallback on
+   representation limits (i64 overflow), panic containment (§5).
+3. Cost-bounded shadow execution with persistent deoptimisation (§5).
+4. Multi-strategy synthesis selected by measurement, with an **N-version oracle**: a validated
+   literal translation is used as the reference for an algorithmically different candidate on
+   inputs too large for CPython to check (§4).
+5. Interoperability with `torch.compile` (Dynamo polyfill registration) (§6).
+6. An honest measurement of where Python overhead actually is in PyTorch/Transformers
+   workloads (§6).
+
+## 2. Hypotheses (falsifiable)
+
+| id | hypothesis | falsified if |
+|---|---|---|
+| H1 | Profiling + static analysis automatically finds eligible hotspots in unmodified programs | no eligible candidate is found in a workload whose hotspot is a pure function |
+| H2 | Agentic synthesis with an *optimized* strategy beats literal translation | optimized ≤ literal on most functions, or optimized candidates fail validation more often |
+| H3 | Agentic synthesis beats a deterministic type-specialised compiler (mypyc with observed types) | mypyc ≥ RiT-literal on most functions |
+| H4 | Observed runtime information (types, sizes) is sufficient to specialise correctly | validated natives produce wrong results on unseen inputs (shadow mismatches, deopts) |
+| H5 | Persistent compilation amortises expensive (LLM) optimisation | break-even > 100 runs for typical hotspots |
+| H6 | RiT accelerates unmodified real-world ML programs | no measurable end-to-end change on Transformers/PyTorch workloads |
+| H7 | RiT adds value beyond `torch.compile` | RiT+compile ≤ compile alone, or RiT breaks compiled graphs |
+| H8 | Guards, dispatch and shadow execution keep correctness at acceptable overhead | dispatch overhead erases gains for small functions, or a wrong native escapes |
+
+## 3. Methodology
+
+* **End-to-end**: `benchmarks/run.py` runs each workload as a separate process in interleaved
+  configurations (`python`, `rit-off` = launcher with natives disabled, `rit`, cold first load)
+  with N repeats; reports median/min/stdev, and checks byte-identical stdout across all
+  configurations. Profiling overhead = `rit profile` wall / `python` wall.
+* **Per-function**: the validator benchmarks the complete call path (guard + conversion + native
+  body + result conversion) on recorded inputs, min-of-5 with auto-ranged loop counts.
+  `benchmarks/baselines.py` re-times Python, mypyc, RiT-literal and RiT-optimized on the same
+  recorded inputs and checks strict equality.
+* **Correctness**: every activated native passed replay of recorded inputs, deterministic edge
+  cases, Hypothesis property tests, guard probes (bool/float/subclass/huge-int/surrogate inputs
+  must reach Python), dynamic purity and aliasing checks, and (for non-literal strategies) the
+  N-version oracle. Failures are recorded, never hidden.
+* **Costs**: synthesis wall time and USD (reported by the CLI), build time, validation time,
+  per entry in the cache metadata.
+* **Transformers**: `bench_generate.py` (load time separate; TTFT, ITL, tok/s; SHA-256 of the
+  generated token ids) and `overhead.py` (generation-only cProfile + torch.profiler).
+
+## 4. Results
+
+Raw data: `benchmarks/results/*.json`. The generated Rust, prompts' outputs and validation
+reports for every synthesized function are in `benchmarks/results/synthesized/<file>.<function>/`.
+
+### 4.1 End to end, pure Python and PyTorch (`results/pure_python.json`, `results/economics.json`)
+
+Median of 7 interleaved runs per configuration. `rit-off` = RiT launcher with natives disabled
+(launcher + import-hook overhead). `cold` = first run right after the natives were (re)written
+(median of 3). `profile` = `rit profile` wall / `python` wall. Costs are machine seconds
+(synthesis + build + validation) and USD reported by the provider for the final synthesis run of
+each function (superseded attempts are not counted, so these are lower bounds). Break-even =
+optimization machine-seconds / seconds saved per run.
+
+| workload | python | rit-off | rit | speedup | cold | profile overhead | natives | cost | break-even |
+|---|---|---|---|---|---|---|---|---|---|
+| primes | 1.169 s | 1.177 | 0.033 | **35.9×** | 0.171 | 1.13× | 1 | 93 s, $0.09 | 82 runs |
+| inversions | 1.161 | 1.180 | 0.036 | **32.3×** | 0.263 | 1.09× | 2 | 73 s, $0.14 | 65 |
+| strings | 0.622 | 0.643 | 0.042 | **14.9×** | 0.271 | 6.40× | 2 | 50 s, $0.15 | 87 |
+| nested_loops | 0.529 | 0.545 | 0.087 | **6.1×** | 0.323 | 6.34× | 2 | 66 s, $0.16 | 150 |
+| dicts | 0.762 | 0.802 | 0.217 | **3.5×** | 0.460 | 3.55× | 2 | 132 s, $0.13 | 242 |
+| lists | 0.737 | 0.746 | 0.234 | **3.1×** | 0.707 | 5.81× | 4 | 285 s, $0.25 | 567 |
+| json_transform | 0.463 | 0.469 | 0.465 | 1.00× | — | 2.00× | 0 (all `dict[str, Any]`) | 0 | — |
+| torch small_ops | 0.705 | 0.706 | 0.692 | 1.02× | — | 2.21× | 0 (tensor args) | 0 | — |
+| torch preprocess | 0.621 | 0.625 | 0.622 | 1.00× | — | 3.00× | 0 (3 rejected < 1.2×) | 73 s, $0.20 | never |
+| torch orchestration | 0.528 | 0.536 | 0.543 | 0.97× | — | 2.70× | 0 (helpers < 2 % share) | 0 | — |
+
+All 10 workloads produced byte-identical stdout in every configuration. The launcher costs
+0–5 % (`rit-off` vs `python`, mostly within noise; up to 40 ms on `dicts`).
+
+Observations:
+* **Profiling overhead is the weakest part of the lifecycle**: cProfile inflates call-heavy
+  programs 3–6×. For `strings`, `caesar`'s profiled inclusive time (1.9 s) exceeds the whole
+  unprofiled program (0.58 s). It is paid once per program version, but a sampling profiler is
+  needed before the first run can be "ordinary".
+* **Cold starts.** The first run after new natives are written is 0.17–0.71 s, versus
+  0.03–0.23 s warm. Our hypothesis, not yet isolated, is macOS code-signature checks on the
+  first `dlopen` of a new binary. It occurs once per artifact.
+* **Shadow execution rarely fires in these workloads.** These hotspots are called 1–5 times
+  per run with expensive arguments. Cost-bounded shadowing (≤ 1 % overhead) then checks one in
+  every ⌈speedup/0.01⌉ calls, and the first-N rule applies only to calls under 50 µs. So
+  expensive, rarely-called natives get *no runtime cross-check*, and their correctness rests
+  entirely on pre-activation validation (see §8).
+
+### 4.2 Literal vs optimized vs deterministic compilation (`results/baselines.json`)
+
+Per-call time on the same recorded inputs (up to 12 per function), through each variant's normal
+Python entry point, conversions included. Every variant matched CPython (strict equality) on
+every input.
+
+| function | mypyc | RiT literal | RiT optimized | what "optimized" changed (from the code) |
+|---|---|---|---|---|
+| pairs_with_sum | 10.8× | 77.3× | **9452×** | O(n²) → O(n): dense counting array if value range ≤ 4M, else hash map |
+| count_primes | 1.6× | 52.5× | **3794×** | trial division → segmented sieve; Fallback above 10¹² |
+| count_inversions | 11.9× | 355× | **3151×** | O(n²) → O(n log n) merge sort with insertion-sort runs |
+| unique_in_order | — | 657× | **1702×** | (first-pass measurement; not in baseline run) |
+| caesar | 1.5× | 58.3× | **164.9×** | 256-entry byte translation table (only ASCII letters change, so UTF-8 stays valid); `shift.rem_euclid(26)` avoids overflow |
+| matmul | 2.9× | 24.9× | **117.2×** | i-k-j loop order with row accumulators, bit-identical float sums |
+| cooccurrence | 2.0× | 15.0× | **58.2×** | dense `span²` count table when the id span ≤ 2048 (≤ 16 MB), insertion order tracked separately to reproduce dict order; hash path otherwise |
+| word_lengths | 0.8× | 19.1× | **43.5×** | fuses `normalize` + `split` + count into one pass over ASCII bytes; non-ASCII input → Python fallback (Unicode `lower`/`isalnum`) |
+| histogram | 4.0× | 22.2× | 23.6× | — |
+| blur | 3.3× | 5.9× | 6.5× | — |
+| moving_average | 4.0× | 4.8× | 4.8× | — |
+| run_length | **3.8×** | 2.9× | 3.0× | — (mypyc wins) |
+| bigram_counts | 1.4× | 2.7× | 2.6× | — |
+| fetch__all__ (Transformers) | 0.44× | **1.98×** | 1.80× | — (literal kept) |
+| **geomean (13 fns)** | **2.5×** | **16.3×** | **56.3×** | |
+
+Note that the agent's algorithmic choices carry data-dependent resource costs that validation does
+not bound: `pairs_with_sum` allocates up to 32 MB and `cooccurrence` up to 16 MB for dense
+tables. Both are bounded by the model's own size checks, which RiT checked only by reading them.
+
+mypyc compiled the original source annotated with the observed argument types, with no other
+changes. Unannotated empty containers were allowed to become `dict[Any, Any]`; without that,
+mypyc refused 3 of 13 functions. mypyc is not the strongest deterministic baseline: Numba could
+not be installed (the disk was full), and Cython with annotations is untested. These comparisons
+are per call on recorded inputs; end-to-end effects are in §4.1.
+
+### 4.3 Transformers (`results/transformers_*.json*`)
+
+SmolLM2-135M, greedy, 128 new tokens, model loading excluded.
+
+**Discovery.** `rit profile examples/generate.py`: 150 hot functions, 17 analyzed, **1
+eligible**: `transformers.utils.import_utils.fetch__all__(str) -> list[str]`, which parses
+`__all__` from module source text and runs 3,421 times during `import transformers`.
+Everything in the decode loop was ineligible: methods, `nn.Module.__call__`, tensor arguments.
+
+**Effect** (interleaved, 7 rounds, `results/transformers_fetch_all.json`):
+
+| | python | rit-off | rit |
+|---|---|---|---|
+| `import transformers` + Auto classes | 886.7 ms (sd 12.3) | 876.5 (8.6) | **819.9** (24.6) |
+| `examples/generate.py` wall | 3.022 s | 3.003 | 2.982 |
+
+Generation (interleaved A/B, 6 rounds × 3 repeats, CPU batch 1, `results/transformers_ab_interleaved.json`):
+
+| | total (median) | inter-token latency | token digest |
+|---|---|---|---|
+| python | 1.145 s | 8.67 ms | 072f0ffd… |
+| rit | 1.134 s | 8.64 ms | 072f0ffd… |
+| python + compile | 0.948 s | 7.29 ms | 4a65ce7e… |
+| rit + compile | 0.937 s | 7.23 ms | 4a65ce7e… |
+
+Token IDs are identical between python and rit in every configuration measured (CPU/MPS ×
+batch 1/8 × eager/compile; `results/transformers_generate.jsonl`). Compiled and eager runs
+produce different (but each deterministic) tokens; that is a property of `torch.compile`, not of
+RiT.
+
+*Methodology failure, kept as a finding:* the first sweep (`transformers_generate.jsonl`) ran
+configurations back to back and showed rit 14–24 % *slower* on CPU (e.g. ITL 7.70 → 9.52 ms
+with compile). An interleaved rerun showed no difference. The sweep is kept for its
+digests and its MPS/batch coverage, but its timings cannot support comparisons of a few percent.
+
+**Where decode-time Python overhead is** (`results/transformers_overhead.jsonl`, batch 1):
+
+| | CPU | MPS |
+|---|---|---|
+| ms / token | 9.09 | 4.15 |
+| Python self-time share (cProfile) | 25 % | 56 % |
+| time outside torch operators (torch.profiler) | 20 % | 46 % |
+| top Python self-time | `Module._call_impl` (58k calls), `Module.__getattr__` (117k), `LlamaRMSNorm.forward`, `LlamaAttention.forward`, `apply_rotary_pos_emb`, `rotate_half` | same set |
+
+On MPS, about half of decode time is Python, so a Python-overhead tool has a real target there.
+But all of it is tensor-manipulating methods and module dispatch. Removing it requires either
+graph capture (`torch.compile`: −26 % at MPS batch 1) or a native implementation of the
+`nn.Module` call protocol over opaque tensors, which RiT does not attempt.
+
+### 4.4 Dispatch overhead (`results/dispatch.json`, H8)
+
+| path | ns / call |
+|---|---|
+| Python `add(a, b)` | 18.1 |
+| RiT native (guards + conversion + body) | 20.9 |
+| trampoline (Python function calling the native, as a `__code__` swap would) | 35.8 |
+| guard miss → Python fallback | 31.1 |
+| deoptimized native → Python | 27.2 |
+| shadowed call (native + Python + compare) | 38.1 |
+
+`sum(list[int])`: the native is 0.82–0.97× the speed of CPython's `sum` for 10–100,000 elements.
+Strict element conversion costs about 2 ns/element, the same as CPython's own C loop over the
+list. **Natives only pay off when each element gets non-trivial Python-level work**, which is
+what the speedup gate measured for the PyTorch preprocessing helpers.
+
+### 4.5 Correctness evidence
+
+Each of the 14 active natives passed: replay of recorded inputs (47–560 checks per function),
+deterministic edge cases, Hypothesis, guard probes, purity and aliasing checks, and (for
+non-literal strategies) the N-version oracle at up to 100× the observed sizes. Exception
+behavior was matched where it occurred (e.g. 125 IndexError/ZeroDivisionError cases for
+`blur`, 29 for `matmul`). Across the measured end-to-end runs, no guard fallback, runtime
+fallback, panic or shadow mismatch occurred. The test suite also checks the negative cases: a
+subtly wrong `fsum` (naive summation) is rejected by validation, and a planted
+`if n == 77777` bug that validation cannot see is caught by shadow execution, which deoptimizes
+the native persistently (`tests/test_pipeline.py`).
+
+What this is *not*: a proof of equivalence. The planted-bug test shows the limit. A
+discrepancy on an input that neither validation nor runtime shadowing samples would go
+unnoticed.
+
+### 4.6 An ML evaluation pipeline: ROUGE on CNN/DailyMail (`results/rouge_lead3.json`)
+
+The question: is there a real ML workload whose Python overhead is *eligible*? Decoding is not
+(§4.3), and Transformers' n-gram blocking helpers take `torch.Tensor` arguments. Evaluation is:
+ROUGE, the standard summarization metric, is computed by Google's `rouge_score` package in pure
+Python. It is used directly, through `evaluate.load("rouge")`, and in Transformers' summarization
+examples.
+
+**Program** (`benchmarks/ml/rouge_lead3.py`, written like an ordinary eval script, nothing
+RiT-specific): load the CNN/DailyMail 3.0.0 test split with `datasets` (11,490 articles), predict
+the first three sentences (the classic Lead-3 baseline), and score with
+`RougeScorer(["rouge1", "rouge2", "rougeL", "rougeLsum"])`. Our Lead-3 scores (R1 38.55 / R2
+16.97 / RLsum 35.15) are a little below the published ~40.3 / 17.7 / 36.6 because of the simple
+regex sentence splitter. This does not affect the comparison: every configuration scores the
+same predictions.
+
+**Discovery** (`rit profile`, no hints). Under cProfile, `rouge_scorer._lcs_table(list[str],
+list[str]) -> list[list[int]]` accounts for 11.8 s of 16 s, including 97M calls to `max`, and
+`lcs_ind` (LCS + backtrack, used by `rougeLsum`) for 6.4 s. Both are eligible. The callers are
+not: `_score_lcs` builds a `Score` namedtuple, `RougeScorer.score` is a method, and the
+stemmer/tokenizer use methods and regexes.
+
+**Synthesis** (Claude, default settings, `RIT_FUTURE_RUNS` *not* raised):
+
+| function | literal | optimized | kept | cost |
+|---|---|---|---|---|
+| `_lcs_table` | **10.1×** | 9.0× | literal | 32 s, $0.069 |
+| `lcs_ind` | **16.8×** | 14.7× | literal | 32 s, $0.082 |
+
+The "optimized" strategy lost both times: the LCS dynamic program is already the right
+algorithm, and measurement-based selection kept the translation. `_lcs_table` gains less than
+`lcs_ind` because it must return the whole (rows+1)×(cols+1) table to Python, even though
+`rougeL` reads only the last cell. That function boundary was chosen by the library author, and
+RiT cannot move it because the caller is ineligible.
+
+**End to end** (interleaved, 7 rounds):
+
+| configuration | python | rit-off | rit | speedup |
+|---|---|---|---|---|
+| default (`use_stemmer=False`, as in `evaluate`) | 7.423 s (sd 0.40) | 7.271 | **2.997** (sd 0.19) | **2.48×** |
+| `use_stemmer=True` (as in Transformers' `run_summarization`) | 14.120 s (sd 0.68) | 14.279 | **9.921** (sd 0.28) | **1.42×** |
+
+The ROUGE scores were identical to 4 decimals across all configurations. One run made 145,424
+native calls (11,573 `_lcs_table`, 133,851 `lcs_ind`) with 0 guard fallbacks, 0 runtime
+fallbacks, 0 panics, and 98 shadow checks with no mismatch. Because these natives are cheap per
+call, cost-bounded shadowing does sample them, unlike the single-call hotspots of §4.1.
+
+**Economics**: 64 s of machine time and $0.15 against a saving of 4.2–4.4 s per run, so
+break-even comes after **15 runs**. With stemming on, the remaining time is dominated by NLTK's
+Porter stemmer (class methods, ineligible), which is the next limit of the function model.
+
+## 5. Runtime interception: options evaluated
+
+| mechanism | can substitute? | covers existing references? | per-call cost | verdict |
+|---|---|---|---|---|
+| monkey-patch module attribute after import | yes | no: misses `from m import f` taken earlier, registries, default args, closures | none | insufficient alone |
+| **import-time AST wiring** (implemented) | yes | yes for everything bound after the `def` (the rebinding happens before any other module code runs) | none beyond native dispatch | used; needs source, misses modules imported before RiT starts |
+| replace `f.__code__` with a trampoline calling the native | yes | yes, even references captured before RiT (function identity preserved) | one Python frame per call (+15 ns, §4.4) | promising complement for already-imported modules; not implemented |
+| `sys.monitoring` (PEP 669) | no: callbacks observe, they cannot return a value instead of the call | — | — | used for type/input recording only (with per-location `DISABLE`) |
+| PEP 523 frame-evaluation hook | yes (any frame) | yes | C hook on every frame evaluation | rejected: single global hook owned by TorchDynamo; RiT must coexist with it |
+| bytecode instrumentation | yes | like AST wiring | none | no advantage over AST wiring |
+
+## Trust model
+
+Generated Rust is untrusted. Layers, in order:
+
+1. **Fixed scaffold**: the model writes only `generated.rs`; manifest, bindings, guards and
+   conversion are RiT's (`rust/rit_runtime`). Dependency allowlist: pyo3, indexmap. No build
+   scripts; offline builds against a lockfile resolved from a trusted seed crate.
+2. **Static capability scan**: rejects `unsafe`, `std::{fs,net,process,env,os,ptr,thread,io,ffi,
+   arch,alloc,panic}`, `extern`, file-including macros (`include_str!`...), printing,
+   `static mut`, module declarations, foreign crates, crate-level attributes.
+3. **Sandboxed build and validation** (macOS `sandbox-exec`; Linux `bwrap`/`unshare`): no network,
+   writes only to the work directory, no reads of `$HOME` content except toolchain and
+   interpreter paths; validator RSS limited by the parent (macOS ignores `RLIMIT_AS`).
+4. **Provenance**: SHA-256 of generated source and of the `.so`, verified before every load.
+5. **Runtime**: guards, panic containment, shadow execution, deopt.
+
+What this does **not** give: once loaded, the extension runs with the application's privileges.
+A generation that passes the scan (std-only, no `unsafe`) can still burn CPU, allocate memory,
+or behave differently on inputs validation never saw (e.g. a planted `if n == 77777`, see
+`tests/data/shadow.py`). Rust's memory safety does not imply semantic correctness. Remote
+synthesis requires explicit consent (`--allow-remote`); recorded input *values* are never sent
+unless `--share-inputs` is given (aggregate size/range statistics are).
+
+## 6. Hypotheses: verdicts
+
+| id | verdict | evidence |
+|---|---|---|
+| H1 discovery | **supported** | 13 hotspots in 6 pure-Python programs and 1 inside Transformers, found with no hints; no false positives in tensor code; subsumed helpers (`is_prime`, `normalize`) handled by bundling |
+| H2 optimized > literal | **supported** | 3.45× geomean on top of literal; > 10 % better on 7/13; literal kept when better (2 cases). No extra validation failures for optimized candidates once RiT's own bugs were fixed |
+| H3 beats mypyc | **supported, with caveats** | literal Rust > mypyc on 12/13 (6.5× geomean). Numba/Cython untested. mypyc needs no LLM and takes about 1 s per function |
+| H4 runtime info suffices | **partially supported** | no shadow mismatch, guard miss or fallback in any measured run; but runtime shadowing barely sampled expensive natives (§4.1), so the evidence is mostly pre-activation |
+| H5 persistence amortizes | **supported for repeatedly run programs** | break-even 65–567 runs, $0.09–$0.25 per program. A program run a few times never pays back |
+| H6 real ML speedups | **falsified for LLM decoding; supported for evaluation** | Transformers: 1 eligible function, import −57 ms, decode unchanged (the overhead is in tensor methods). ROUGE evaluation on CNN/DM: 2.48× end to end, identical scores, break-even 15 runs (§4.6) |
+| H7 beyond torch.compile | **not supported (neutral)** | coexists with no graph breaks and identical tokens, but adds nothing measurable to compiled generation |
+| H8 cheap guards | **supported** | +3 ns per call over Python, +13 ns on guard miss; conversion ≈2 ns/element is the real cost, and the speedup gate catches it |
+
+## 7. Failed approaches and bugs found (kept on purpose)
+
+* **Fixed shadow-first policy** (shadow the first 4 calls). Removed almost the whole speedup on
+  programs that call an expensive hotspot 5 times. Replaced by cost-bounded shadowing, which in
+  turn under-samples expensive natives (§8).
+* **Memory limits via `setrlimit` inside the validator**: macOS refuses `RLIMIT_AS`/`RLIMIT_DATA`.
+  An in-process watchdog thread could not fire while the GIL was held in a C loop. It was
+  replaced by parent-side RSS polling of the sandboxed process (kill at the limit in 0.28 s).
+* **Unbounded test generation.** Edge ints such as 2³¹ used as `[0] * bins` allocated 17 GB, and
+  the N-version oracle drew `bins ≈ 10⁹` and made the *reference* native allocate gigabytes. The
+  limit was then attributed to an unrelated input, because the oracle did not update the
+  progress marker. All of this was fixed. Lesson: validators need resource bounds derived from
+  observed sizes, not from types.
+* **"0.00× speedup" rejections**: hotspots called once with huge arguments had no recorded
+  sample under the size cap, so nothing could be benchmarked. Fixed by recording one large
+  sample per function. Recording those samples then filled the disk (130 MB `samples.json`
+  per profile, duplicated into every validation job), so samples are now written once per entry.
+* **Scaffold bug charged to the model.** Dict-typed signatures failed to build because RiT's
+  own `lib.rs` lacked an import. Six synthesis attempts ($0.31) were spent "repairing" code that
+  was not broken. Scaffold errors are now detected and are not sent to the model.
+* **Sequential benchmarking** of Transformers configurations produced a spurious 14–24 %
+  regression (§4.3).
+* **Cost model vs tests**: the provider-aware cost model correctly declined tiny test functions,
+  silently breaking tests that assumed selection. `--only` now overrides economics but never
+  eligibility.
+
+## 8. Open technical challenges
+
+1. **Runtime verification of expensive, rarely-called natives.** Cost-bounded shadowing cannot
+   check them without doubling their cost. Options: asynchronous shadow execution on a
+   background interpreter (subinterpreters / free-threaded 3.13t), or logging a sample of
+   real inputs for offline replay before the next run.
+2. **Profiling overhead** (up to 6.4× with cProfile). Needs a sampling profiler, plus
+   `sys.monitoring` type capture restricted to functions already found hot by sampling.
+3. **Interception of already-imported code.** AST wiring needs the module to be imported after
+   RiT starts and needs its source. A `__code__` trampoline (+15 ns/call) would cover
+   references captured earlier.
+4. **Methods and objects.** Every decode-time hotspot in Transformers is a method taking
+   tensors. Supporting them means opaque-object arguments, attribute-access guards (Dynamo-style),
+   and calls back into Python, at which point the native saves little.
+5. **Resource semantics.** Validation checks values and exceptions, not memory/time envelopes;
+   the agent picks dense tables of up to 32 MB.
+6. **Supply chain.** The extension runs with full process privileges once loaded. The static
+   scan plus sandboxed build plus hash pinning is defense in depth, not containment. Sharing
+   artifacts across users (a registry) would need signatures, reproducible builds, and
+   re-validation on the consumer's side.
+
+## 9. Evidence of differentiation (to our knowledge, as of 2026-12-13)
+
+Compared with the closest tools (fast-anything, Rust Anything; §1), RiT demonstrated:
+
+* installation into an **unmodified** program *and an unmodified third-party library*
+  (`transformers.utils.import_utils.fetch__all__`, 3,421 native calls), with no files edited;
+* **per-call guards** with Python fallback, plus panic containment, shadow checks and persistent
+  deoptimization, all exercised by tests;
+* **strategy selection by measurement**, with an independently synthesized literal translation as
+  an N-version oracle for algorithmic rewrites at sizes CPython cannot check in time;
+* coexistence with `torch.compile(fullgraph=True)` through Dynamo polyfill registration;
+* **cross-program reuse**: an optimization of library code found while profiling one program
+  was used automatically by another program that was never profiled;
+* a measured **cost model** (machine time and dollars per function, break-even in runs) that
+  declines unprofitable work.
+
+None of these is individually novel in compilers (guards and deopt: HotSpot, PyPy, Dynamo;
+N-version programming: 1970s fault tolerance). The combination applied to LLM-synthesized
+natives is what we have not found elsewhere.
+
+## 10. Recommended next experiments (by expected information gain)
+
+1. ~~A workload where Python overhead is eligible~~ **done** (§4.6: ROUGE, 2.48×). Next in
+   that direction: **methods of simple classes** (the NLTK Porter stemmer is now the
+   bottleneck of stemmed ROUGE), which needs guards on `self`'s type and attribute layout;
+   and other metric code (BLEU in `sacrebleu`, exact-match/F1 in SQuAD-style evaluation, WER).
+2. **Asynchronous shadow execution** for expensive natives, measuring detection latency of
+   planted bugs vs overhead.
+3. **Sampling profiler** for the first run; target ≤ 1.2× profiling overhead.
+4. **Generalization stress test**: for each active native, 10⁶ fresh Hypothesis inputs from a
+   different seed and distribution than validation used; report any mismatch.
+5. **Numba and Cython baselines** (blocked here by disk space) to settle H3.
+6. **Cross-program reuse at scale.** Reuse within one machine already works: a second
+   program that was never profiled (`import transformers; from transformers import pipeline`)
+   ran `fetch__all__` natively for all 3,412 calls, because the entry is keyed by the library
+   file's content and path, not by the program. Next: measure the hit rate across many
+   programs and library versions, as a first step toward a shared registry.

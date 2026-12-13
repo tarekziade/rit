@@ -1,0 +1,163 @@
+{
+ "qualname": "unique_in_order",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+ "module": "__main__",
+ "line": 38,
+ "signature": [
+  "list[int]"
+ ],
+ "return_type": "list[int]",
+ "params": [
+  "xs"
+ ],
+ "source_hash": "867a233ed2557d9389a45c2d89d951a3f7e38b0d05ef9e6ad429aa31d698c9f1",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+  "qualname": "unique_in_order",
+  "source_hash": "867a233ed2557d9389a45c2d89d951a3f7e38b0d05ef9e6ad429aa31d698c9f1",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "list[int]"
+  ],
+  "return_type": "list[int]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+  "arg0": "benchmarks/python/lists.py",
+  "id": "b0e1087f06a05648"
+ },
+ "economics": {
+  "est_saving_per_run": 0.2481434282666667,
+  "profiled_cumtime": 0.26586829100000003,
+  "profiled_ncalls": 1,
+  "measured_speedup": 1702.122508894139,
+  "opt_seconds": 24.08985529097845,
+  "est_saving_per_run_measured": 0.26571209290637826,
+  "break_even_runs": 90.66149390297541
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 4.4809910409967415,
+   "cost_usd": 0.02778,
+   "build_seconds": 1.7737628749891883,
+   "validate_seconds": 5.19070875000034,
+   "speedup": 657.0737468708766
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 5.494982624994009,
+   "cost_usd": 0.032844,
+   "build_seconds": 1.8765403330035042,
+   "validate_seconds": 5.272869666994666,
+   "speedup": 1702.122508894139
+  }
+ ],
+ "costs": {
+  "synth_seconds": 9.97597366599075,
+  "cost_usd": 0.060624,
+  "build_seconds": 3.6503032079926925,
+  "validate_seconds": 10.463578416995006
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 657.0737468708766,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 1702.122508894139,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_90aefa47e1329011",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/0185b3a2cf8985532f3a/rit_90aefa47e1329011.cpython-313-darwin.so",
+ "so_sha256": "d12de6e89ce767935c2892057776b7e7c1f709b308cfa72d354b317022421c8b",
+ "src_sha256": "ab5d91db9996c17a9ed8ca624160769ec18f354e1c1b0e86baa065ec7e97133e",
+ "speedup": 1702.122508894139,
+ "bench": {
+  "samples": 1,
+  "python_seconds": 0.27262716699624434,
+  "native_seconds": 0.0001601689452854771,
+  "speedup": 1702.122508894139,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": 2928500.0055097044,
+  "per_call_python_us": 272627.16699624434,
+  "per_call_native_us": 160.1689452854771
+ },
+ "validation": {
+  "counts": {
+   "checked": 47,
+   "skipped_timeout": 0,
+   "native_fallback": 0,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 1
+   },
+   "edge": {
+    "n": 6
+   },
+   "hypothesis": {
+    "n": 40,
+    "max_examples": 40,
+    "seed": 0
+   },
+   "guard": {
+    "n": 13,
+    "bad": 0
+   },
+   "oracle": {
+    "n": 283,
+    "skipped_fallback": 17
+   }
+  },
+  "seconds": 5.272869666994666,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 775,
+   "native_ok": 757,
+   "guard_fallbacks": 18,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797080300.140369
+}

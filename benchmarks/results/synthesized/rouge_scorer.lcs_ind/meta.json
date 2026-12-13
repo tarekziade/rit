@@ -1,0 +1,165 @@
+{
+ "qualname": "lcs_ind",
+ "file": "/Users/tarek/Dev/rit/.venv/lib/python3.13/site-packages/rouge_score/rouge_scorer.py",
+ "module": "rouge_score.rouge_scorer",
+ "line": 305,
+ "signature": [
+  "list[str]",
+  "list[str]"
+ ],
+ "return_type": "list[int]",
+ "params": [
+  "ref",
+  "can"
+ ],
+ "source_hash": "89854d20a8db38be073e57cd4bf680e29cd6ab0b6d7cc4e3dc984e41386a4138",
+ "deps": [
+  "_backtrack_norec",
+  "_lcs_table"
+ ],
+ "deps_hash": "f616f0f8afc858e9",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/.venv/lib/python3.13/site-packages/rouge_score/rouge_scorer.py",
+  "qualname": "lcs_ind",
+  "source_hash": "89854d20a8db38be073e57cd4bf680e29cd6ab0b6d7cc4e3dc984e41386a4138",
+  "deps_hash": "f616f0f8afc858e9",
+  "constants": {},
+  "signature": [
+   "list[str]",
+   "list[str]"
+  ],
+  "return_type": "list[int]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/ml/rouge_lead3.py",
+  "arg0": "benchmarks/ml/rouge_lead3.py",
+  "id": "beacde9ddb057518"
+ },
+ "economics": {
+  "est_saving_per_run": 5.9305632236,
+  "profiled_cumtime": 6.398632536,
+  "profiled_ncalls": 133851,
+  "measured_speedup": 16.84125245153004,
+  "opt_seconds": 31.04901845898712,
+  "est_saving_per_run_measured": 6.018694490749768,
+  "break_even_runs": 5.158763001961119
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 6.248841667009401,
+   "cost_usd": 0.036676,
+   "build_seconds": 1.7653213339945069,
+   "validate_seconds": 5.759634999994887,
+   "speedup": 16.84125245153004
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 9.47357912499865,
+   "cost_usd": 0.044992000000000004,
+   "build_seconds": 1.9362231249979232,
+   "validate_seconds": 5.865418207991752,
+   "speedup": 14.722366673096444
+  }
+ ],
+ "costs": {
+  "synth_seconds": 15.722420792008052,
+  "cost_usd": 0.081668,
+  "build_seconds": 3.70154445899243,
+  "validate_seconds": 11.625053207986639
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 16.84125245153004,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 14.722366673096444,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "literal",
+ "modname": "rit_297f3ba62af905d9",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-ml/entries/e6b1ec70f2ad6ddd7c7f/rit_297f3ba62af905d9.cpython-313-darwin.so",
+ "so_sha256": "b516bf55781e779fd421d30d5b16b5a966aa4f548f33323ee3dca723540f6bdb",
+ "src_sha256": "cb28b66db7dc79e9bb2d601f890eec216bc47e8258985298f4c33c2cf0534855",
+ "speedup": 16.84125245153004,
+ "bench": {
+  "samples": 12,
+  "python_seconds": 0.0003090760178530161,
+  "native_seconds": 1.8352317842307286e-05,
+  "speedup": 16.84125245153004,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": 61.23876516994642,
+  "per_call_python_us": 25.756334821084675,
+  "per_call_native_us": 1.5293598201922738
+ },
+ "validation": {
+  "counts": {
+   "checked": 536,
+   "skipped_timeout": 0,
+   "native_fallback": 0,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 24
+   },
+   "edge": {
+    "n": 12
+   },
+   "hypothesis": {
+    "n": 500,
+    "max_examples": 500,
+    "seed": 0
+   },
+   "guard": {
+    "n": 26,
+    "bad": 0
+   }
+  },
+  "seconds": 5.759634999994887,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 1505131,
+   "native_ok": 1492988,
+   "guard_fallbacks": 12143,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797158255.012964
+}

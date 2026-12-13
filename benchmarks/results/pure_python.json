@@ -1,0 +1,1060 @@
+{
+ "machine": {
+  "python": "3.13.11",
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "cpu": "Apple M5",
+  "torch": "2.15.0"
+ },
+ "repeat": 7,
+ "workloads": {
+  "primes": {
+   "script": "python/primes.py",
+   "native_stats": [
+    "[rit] count_primes: 5 calls, 5 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks"
+   ],
+   "python": {
+    "median": 1.1691343749989755,
+    "min": 1.1539005000086036,
+    "max": 1.2061960000137333,
+    "stdev": 0.02023401355476539,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 1.1772565830033273,
+    "min": 1.142680749995634,
+    "max": 1.2573667919932632,
+    "stdev": 0.04394960849574771,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.03259279100166168,
+    "min": 0.03128470800584182,
+    "max": 0.033795124996686354,
+    "stdev": 0.0009493347716513251,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 1.3240981249982724,
+    "min": 1.298216458002571,
+    "max": 1.3611167919880245,
+    "stdev": 0.03161406440087527,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.17101287499826867,
+    "min": 0.15815708300215192,
+    "max": 0.3499169170099776,
+    "stdev": 0.10719434187079994,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 35.87094995759551,
+   "launcher_overhead_s": 0.008122208004351705,
+   "profiling_overhead_x": 1.1325457135749966,
+   "entries": [
+    {
+     "qualname": "count_primes",
+     "signature": [
+      "int"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 3908.7653278499365,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 53.49250238747537,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 3908.7653278499365,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 23.41930000000866,
+      "cost_usd": 0.08925200000000001,
+      "build_seconds": 9.580878416993073,
+      "validate_seconds": 60.01625045899709
+     },
+     "economics": {
+      "est_saving_per_run": 1.168676995066667,
+      "profiled_cumtime": 1.252155584,
+      "profiled_ncalls": 5,
+      "measured_speedup": 3908.7653278499365,
+      "opt_seconds": 93.01642887599883,
+      "est_saving_per_run_measured": 1.2518352384486624,
+      "break_even_runs": 74.30405058038588
+     },
+     "provider": "claude",
+     "updated": 1797079925.3610759
+    }
+   ]
+  },
+  "nested_loops": {
+   "script": "python/nested_loops.py",
+   "native_stats": [
+    "[rit] matmul: 1 calls, 1 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks",
+    "[rit] blur: 25 calls, 25 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks"
+   ],
+   "python": {
+    "median": 0.5294372089992976,
+    "min": 0.5252413749985863,
+    "max": 0.5355524170008721,
+    "stdev": 0.004159275436500587,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 0.5448332090018084,
+    "min": 0.5277877499902388,
+    "max": 0.5577552920003654,
+    "stdev": 0.009787971406166279,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.08651466699666344,
+    "min": 0.08362916599435266,
+    "max": 0.09087495900166687,
+    "stdev": 0.0022837196034240833,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 3.3542092499992577,
+    "min": 3.3497678749990882,
+    "max": 3.35988833301235,
+    "stdev": 0.005072827386509338,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.3228642089961795,
+    "min": 0.31301866700232495,
+    "max": 0.34345420901081525,
+    "stdev": 0.015530641836415043,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 6.119623728306278,
+   "launcher_overhead_s": 0.015396000002510846,
+   "profiling_overhead_x": 6.335424093707226,
+   "entries": [
+    {
+     "qualname": "matmul",
+     "signature": [
+      "list[list[float]]",
+      "list[list[float]]"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 112.82814974304495,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 24.189948207404857,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 112.82814974304495,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 17.924268167000264,
+      "cost_usd": 0.078988,
+      "build_seconds": 4.486133083002642,
+      "validate_seconds": 10.734883915996761
+     },
+     "economics": {
+      "est_saving_per_run": 0.23487162333333333,
+      "profiled_cumtime": 0.2516485,
+      "profiled_ncalls": 1,
+      "measured_speedup": 112.82814974304495,
+      "opt_seconds": 33.14528516599967,
+      "est_saving_per_run_measured": 0.24941813018029538,
+      "break_even_runs": 132.89044041040694
+     },
+     "provider": "claude",
+     "updated": 1797080138.63489
+    },
+    {
+     "qualname": "blur",
+     "signature": [
+      "list[list[float]]"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 6.278746995666059,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 5.792264954548908,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 6.278746995666059,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 19.429404875001637,
+      "cost_usd": 0.084928,
+      "build_seconds": 4.22295233400655,
+      "validate_seconds": 9.653727041004458
+     },
+     "economics": {
+      "est_saving_per_run": 0.2296868274666667,
+      "profiled_cumtime": 0.246101333,
+      "profiled_ncalls": 25,
+      "measured_speedup": 6.278746995666059,
+      "opt_seconds": 33.306084250012645,
+      "est_saving_per_run_measured": 0.20690540216063463,
+      "break_even_runs": 160.97252126918795
+     },
+     "provider": "claude",
+     "updated": 1797080175.5663092
+    }
+   ]
+  },
+  "strings": {
+   "script": "python/strings.py",
+   "native_stats": [
+    "[rit] word_lengths: 2500 calls, 2500 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks",
+    "[rit] caesar: 2500 calls, 2500 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks"
+   ],
+   "python": {
+    "median": 0.6220288329932373,
+    "min": 0.6026727080025012,
+    "max": 0.6348993330029771,
+    "stdev": 0.010735343613204143,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 0.6432343749911524,
+    "min": 0.6225961660093162,
+    "max": 0.685678125009872,
+    "stdev": 0.019880061572089585,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.041722166002728045,
+    "min": 0.04098670800158288,
+    "max": 0.04760295800224412,
+    "stdev": 0.003056318894787493,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 3.9805561660032254,
+    "min": 3.9297298330056947,
+    "max": 4.03417891600111,
+    "stdev": 0.052230780168234736,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.2705350420001196,
+    "min": 0.264883749987348,
+    "max": 0.2836894170031883,
+    "stdev": 0.009649074178780389,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 14.908833662963838,
+   "launcher_overhead_s": 0.021205541997915134,
+   "profiling_overhead_x": 6.399311341965562,
+   "entries": [
+    {
+     "qualname": "word_lengths",
+     "signature": [
+      "str"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 39.58127680642633,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 18.538227600514237,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 39.58127680642633,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 23.74856649999856,
+      "cost_usd": 0.08834,
+      "build_seconds": 4.9184873750200495,
+      "validate_seconds": 3.6902874579973286
+     },
+     "economics": {
+      "est_saving_per_run": 1.6279915277333334,
+      "profiled_cumtime": 1.7451069940000001,
+      "profiled_ncalls": 2500,
+      "measured_speedup": 39.58127680642633,
+      "opt_seconds": 32.35734133301594,
+      "est_saving_per_run_measured": 1.7010177898408088,
+      "break_even_runs": 19.022341521803913
+     },
+     "provider": "claude",
+     "updated": 1797080230.1699278
+    },
+    {
+     "qualname": "caesar",
+     "signature": [
+      "str",
+      "int"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 160.17859696029367,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 52.58866909296319,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 160.17859696029367,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 11.354983875018661,
+      "cost_usd": 0.062504,
+      "build_seconds": 3.375634208001429,
+      "validate_seconds": 3.1546201660094084
+     },
+     "economics": {
+      "est_saving_per_run": 1.8170308453333335,
+      "profiled_cumtime": 1.9476491200000001,
+      "profiled_ncalls": 2500,
+      "measured_speedup": 160.17859696029367,
+      "opt_seconds": 17.8852382490295,
+      "est_saving_per_run_measured": 1.9354898855144915,
+      "break_even_runs": 9.240677713113055
+     },
+     "provider": "claude",
+     "updated": 1797080197.5821922
+    }
+   ]
+  },
+  "dicts": {
+   "script": "python/dicts.py",
+   "native_stats": [
+    "[rit] bigram_counts: 1 calls, 1 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks",
+    "[rit] cooccurrence: 1 calls, 1 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks"
+   ],
+   "python": {
+    "median": 0.7623798330023419,
+    "min": 0.7551169159996789,
+    "max": 0.7847458340111189,
+    "stdev": 0.011658277486138765,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 0.8015207080024993,
+    "min": 0.779661958993529,
+    "max": 0.8167173749970971,
+    "stdev": 0.012302291990381329,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.21728391699434724,
+    "min": 0.20923933299491182,
+    "max": 0.22748849999334197,
+    "stdev": 0.005977739443799499,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 2.7057289999938803,
+    "min": 2.687134457999491,
+    "max": 2.7823323750053532,
+    "stdev": 0.05045869178080963,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.4598443330032751,
+    "min": 0.44986333300767,
+    "max": 0.46134429100493435,
+    "stdev": 0.006240761591530829,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 3.5086804561893814,
+   "launcher_overhead_s": 0.039140875000157394,
+   "profiling_overhead_x": 3.5490563664812584,
+   "entries": [
+    {
+     "qualname": "cooccurrence",
+     "signature": [
+      "list[int]",
+      "int"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 60.578990013027294,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 14.992049808676358,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 60.578990013027294,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 26.46260725001048,
+      "cost_usd": 0.0801504,
+      "build_seconds": 4.618838958005654,
+      "validate_seconds": 75.77356491699175
+     },
+     "economics": {
+      "est_saving_per_run": 1.1096743792000003,
+      "profiled_cumtime": 1.1889371670000002,
+      "profiled_ncalls": 1,
+      "measured_speedup": 60.578990013027294,
+      "opt_seconds": 106.85501112500788,
+      "est_saving_per_run_measured": 1.169310937398874,
+      "break_even_runs": 91.38288859480464
+     },
+     "provider": "claude",
+     "updated": 1797080859.1551738
+    },
+    {
+     "qualname": "bigram_counts",
+     "signature": [
+      "list[str]"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 3.1644620980764313,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 2.8449750682268786,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 3.1644620980764313,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 11.07741429201269,
+      "cost_usd": 0.044881199999999996,
+      "build_seconds": 4.395033499997226,
+      "validate_seconds": 9.322195833985461
+     },
+     "economics": {
+      "est_saving_per_run": 0.27683296746666664,
+      "profiled_cumtime": 0.296607083,
+      "profiled_ncalls": 1,
+      "measured_speedup": 3.1644620980764313,
+      "opt_seconds": 24.794643625995377,
+      "est_saving_per_run_measured": 0.20287643500762956,
+      "break_even_runs": 122.21549350994327
+     },
+     "provider": "claude",
+     "updated": 1797080884.55717
+    }
+   ]
+  },
+  "lists": {
+   "script": "python/lists.py",
+   "native_stats": [
+    "[rit] moving_average: 1 calls, 1 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks",
+    "[rit] histogram: 1 calls, 1 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks",
+    "[rit] run_length: 1 calls, 1 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks",
+    "[rit] unique_in_order: 1 calls, 1 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks"
+   ],
+   "python": {
+    "median": 0.7368882919981843,
+    "min": 0.7220795000030193,
+    "max": 0.7491522080090363,
+    "stdev": 0.009146177224383177,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 0.7456430409947643,
+    "min": 0.732883208009298,
+    "max": 0.7651155829953495,
+    "stdev": 0.010462121446145152,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.23442849999992177,
+    "min": 0.22706345800543204,
+    "max": 0.23696187499444932,
+    "stdev": 0.00364995307281082,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 4.279939582993393,
+    "min": 4.250016999998479,
+    "max": 4.544596750012715,
+    "stdev": 0.16212958096649677,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.7066007499961415,
+    "min": 0.6853222920035478,
+    "max": 0.793235667006229,
+    "stdev": 0.05716012322758563,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 3.143339192966854,
+   "launcher_overhead_s": 0.00875474899658002,
+   "profiling_overhead_x": 5.808125369162384,
+   "entries": [
+    {
+     "qualname": "moving_average",
+     "signature": [
+      "list[float]",
+      "int"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 4.578904053954762,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 4.01842054694532,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 4.578904053954762,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 24.2421634580096,
+      "cost_usd": 0.0745596,
+      "build_seconds": 4.398228959005792,
+      "validate_seconds": 57.387965540998266
+     },
+     "economics": {
+      "est_saving_per_run": 0.24917476253333337,
+      "profiled_cumtime": 0.26697329200000003,
+      "profiled_ncalls": 1,
+      "measured_speedup": 4.578904053954762,
+      "opt_seconds": 86.02835795801366,
+      "est_saving_per_run_measured": 0.20866822841837346,
+      "break_even_runs": 412.2733902045184
+     },
+     "provider": "claude",
+     "updated": 1797081151.167517
+    },
+    {
+     "qualname": "unique_in_order",
+     "signature": [
+      "list[int]"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 1702.122508894139,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 657.0737468708766,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 1702.122508894139,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 9.97597366599075,
+      "cost_usd": 0.060624,
+      "build_seconds": 3.6503032079926925,
+      "validate_seconds": 10.463578416995006
+     },
+     "economics": {
+      "est_saving_per_run": 0.2481434282666667,
+      "profiled_cumtime": 0.26586829100000003,
+      "profiled_ncalls": 1,
+      "measured_speedup": 1702.122508894139,
+      "opt_seconds": 24.08985529097845,
+      "est_saving_per_run_measured": 0.26571209290637826,
+      "break_even_runs": 90.66149390297541
+     },
+     "provider": "claude",
+     "updated": 1797080300.140369
+    },
+    {
+     "qualname": "run_length",
+     "signature": [
+      "list[int]"
+     ],
+     "status": "active",
+     "strategy": "literal",
+     "speedup": 3.0307038355718143,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 3.0307038355718143,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 2.934892424139702,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 6.25655208301032,
+      "cost_usd": 0.0349386,
+      "build_seconds": 4.1742925829894375,
+      "validate_seconds": 7.442750876012724
+     },
+     "economics": {
+      "est_saving_per_run": 0.20316092333333335,
+      "profiled_cumtime": 0.21767275000000003,
+      "profiled_ncalls": 1,
+      "measured_speedup": 3.0307038355718143,
+      "opt_seconds": 17.87359554201248,
+      "est_saving_per_run_measured": 0.14585024215705505,
+      "break_even_runs": 122.54758907267197
+     },
+     "provider": "claude",
+     "updated": 1797081169.4698088
+    },
+    {
+     "qualname": "histogram",
+     "signature": [
+      "list[float]",
+      "int",
+      "float",
+      "float"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 26.54333305106244,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 20.98908049392979,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 26.54333305106244,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 35.039466000001994,
+      "cost_usd": 0.0775996,
+      "build_seconds": 4.934711624999181,
+      "validate_seconds": 116.88326762600627
+     },
+     "economics": {
+      "est_saving_per_run": 0.11652989586666666,
+      "profiled_cumtime": 0.124853792,
+      "profiled_ncalls": 1,
+      "measured_speedup": 26.54333305106244,
+      "opt_seconds": 156.85744525100745,
+      "est_saving_per_run_measured": 0.12015001980380241,
+      "break_even_runs": 1305.5132700531053
+     },
+     "provider": "claude",
+     "updated": 1797081664.277007
+    }
+   ]
+  },
+  "inversions": {
+   "script": "python/inversions.py",
+   "native_stats": [
+    "[rit] count_inversions: 6 calls, 6 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks",
+    "[rit] pairs_with_sum: 6 calls, 6 native, 0 guard fallbacks, 0 runtime fallbacks, 0 panics, 0 shadow checks"
+   ],
+   "python": {
+    "median": 1.1611730830045417,
+    "min": 1.145000832999358,
+    "max": 1.1851829999941401,
+    "stdev": 0.014419226126840958,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 1.1800574590015458,
+    "min": 1.162503250001464,
+    "max": 1.212760915994295,
+    "stdev": 0.017509187675789985,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.03596537499106489,
+    "min": 0.03452104200550821,
+    "max": 0.04043237499718089,
+    "stdev": 0.002003214430808284,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 1.2621087500010617,
+    "min": 1.2564072499953909,
+    "max": 1.2843883329915116,
+    "stdev": 0.014786412265876627,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.263294083008077,
+    "min": 0.25391904200660065,
+    "max": 0.32152266599587165,
+    "stdev": 0.03662583161064649,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 32.28586058933125,
+   "launcher_overhead_s": 0.0188843759970041,
+   "profiling_overhead_x": 1.0869256000452132,
+   "entries": [
+    {
+     "qualname": "count_inversions",
+     "signature": [
+      "list[int]"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 3091.07745027168,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 364.62220505290634,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 3091.07745027168,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 13.074296874998254,
+      "cost_usd": 0.06489600000000001,
+      "build_seconds": 4.625415249000071,
+      "validate_seconds": 14.882396792017971
+     },
+     "economics": {
+      "est_saving_per_run": 0.7177288684,
+      "profiled_cumtime": 0.768997209,
+      "profiled_ncalls": 6,
+      "measured_speedup": 3091.07745027168,
+      "opt_seconds": 32.582108916016296,
+      "est_saving_per_run_measured": 0.7687484293361542,
+      "break_even_runs": 42.38331770531523
+     },
+     "provider": "claude",
+     "updated": 1797080677.827639
+    },
+    {
+     "qualname": "pairs_with_sum",
+     "signature": [
+      "list[int]",
+      "int"
+     ],
+     "status": "active",
+     "strategy": "optimized",
+     "speedup": 9878.436511028754,
+     "reason": null,
+     "strategy_results": {
+      "literal": {
+       "speedup": 59.749866261294514,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 9878.436511028754,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 14.133336540995515,
+      "cost_usd": 0.070488,
+      "build_seconds": 4.095446833991446,
+      "validate_seconds": 22.644617625002866
+     },
+     "economics": {
+      "est_saving_per_run": 0.6317491125333334,
+      "profiled_cumtime": 0.6768760420000001,
+      "profiled_ncalls": 6,
+      "measured_speedup": 9878.436511028754,
+      "opt_seconds": 40.873400999989826,
+      "est_saving_per_run_measured": 0.6768075214359164,
+      "break_even_runs": 60.39146981297242
+     },
+     "provider": "claude",
+     "updated": 1797080718.928389
+    }
+   ]
+  },
+  "json_transform": {
+   "script": "python/json_transform.py",
+   "native_stats": [],
+   "python": {
+    "median": 0.4629116659925785,
+    "min": 0.45015624999359716,
+    "max": 0.4961660000117263,
+    "stdev": 0.017276787096780835,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 0.4693200000037905,
+    "min": 0.4596044170029927,
+    "max": 0.4841562080109725,
+    "stdev": 0.00833973965348064,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.4651067079976201,
+    "min": 0.45798329199897125,
+    "max": 0.48932137500378303,
+    "stdev": 0.011137738854029003,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 0.9253426250070333,
+    "min": 0.8990370000101393,
+    "max": 0.9263875000033295,
+    "stdev": 0.015497997290578101,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.47028170799603686,
+    "min": 0.4535035000008065,
+    "max": 0.4708506250026403,
+    "stdev": 0.0098552412106525,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 0.995280562573497,
+   "launcher_overhead_s": 0.006408334011211991,
+   "profiling_overhead_x": 1.9989615578663524,
+   "entries": []
+  },
+  "torch_small_ops": {
+   "script": "pytorch/small_ops.py",
+   "native_stats": [],
+   "python": {
+    "median": 0.7052632919949247,
+    "min": 0.6846265839994885,
+    "max": 0.7324935829965398,
+    "stdev": 0.017343809964867455,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 0.7063916250044713,
+    "min": 0.6872156250028638,
+    "max": 0.7234058750036638,
+    "stdev": 0.01391295305939872,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.6920975829998497,
+    "min": 0.6835574160068063,
+    "max": 0.7148760419950122,
+    "stdev": 0.011933139662974124,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 1.557089875001111,
+    "min": 1.5349672909942456,
+    "max": 1.581079541996587,
+    "stdev": 0.02306242448297518,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.6795419160043821,
+    "min": 0.6748154999950202,
+    "max": 0.6919469169952208,
+    "stdev": 0.008847867034027885,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 1.0190229085008635,
+   "launcher_overhead_s": 0.0011283330095466226,
+   "profiling_overhead_x": 2.20781358206903,
+   "entries": []
+  },
+  "torch_preprocess": {
+   "script": "pytorch/preprocess.py",
+   "native_stats": [],
+   "python": {
+    "median": 0.6211272079963237,
+    "min": 0.6134292909991927,
+    "max": 0.6447916659963084,
+    "stdev": 0.011176515404130775,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 0.6250548750103917,
+    "min": 0.6113265409949236,
+    "max": 0.6275850420061033,
+    "stdev": 0.0061791938125385125,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.6222452500078361,
+    "min": 0.6084454579977319,
+    "max": 0.6326245419913903,
+    "stdev": 0.007396133437689066,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 1.86352154200722,
+    "min": 1.8488718750013504,
+    "max": 1.890878124992014,
+    "stdev": 0.021321039742723997,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.6230386249953881,
+    "min": 0.6057125000079395,
+    "max": 0.6269657079974422,
+    "stdev": 0.011308665098283214,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 0.9982032132643868,
+   "launcher_overhead_s": 0.003927667014067993,
+   "profiling_overhead_x": 3.0002252646743655,
+   "entries": [
+    {
+     "qualname": "encode",
+     "signature": [
+      "str",
+      "dict[str, int]",
+      "int"
+     ],
+     "status": "rejected",
+     "strategy": null,
+     "speedup": null,
+     "reason": "no strategy produced a correct implementation",
+     "strategy_results": {},
+     "costs": {
+      "synth_seconds": 66.41335225000512,
+      "cost_usd": 0.306468,
+      "build_seconds": 1.6106684979749843,
+      "validate_seconds": 0.0
+     },
+     "economics": {
+      "est_saving_per_run": 0.17733779040000003,
+      "profiled_cumtime": 0.19797620400000002,
+      "profiled_ncalls": 24000
+     },
+     "provider": "claude",
+     "updated": 1797080957.504454
+    },
+    {
+     "qualname": "pad_batch",
+     "signature": [
+      "list[list[int]]",
+      "int"
+     ],
+     "status": "rejected",
+     "strategy": null,
+     "speedup": null,
+     "reason": "best speedup 0.57x below threshold 1.2x",
+     "strategy_results": {
+      "literal": {
+       "speedup": 0.5574065982907609,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 0.5712167792885154,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 9.205473998998059,
+      "cost_usd": 0.058624,
+      "build_seconds": 3.8185759170009987,
+      "validate_seconds": 5.843736416994943
+     },
+     "economics": {
+      "est_saving_per_run": 0.05121118053333333,
+      "profiled_cumtime": 0.054994672,
+      "profiled_ncalls": 378
+     },
+     "provider": "claude",
+     "updated": 1797080976.545451
+    },
+    {
+     "qualname": "attention_mask",
+     "signature": [
+      "list[list[int]]"
+     ],
+     "status": "rejected",
+     "strategy": null,
+     "speedup": null,
+     "reason": "best speedup 0.85x below threshold 1.2x",
+     "strategy_results": {
+      "literal": {
+       "speedup": 0.8404643659949933,
+       "attempt": 1
+      },
+      "optimized": {
+       "speedup": 0.8520746022226601,
+       "attempt": 1
+      }
+     },
+     "costs": {
+      "synth_seconds": 8.72461433200806,
+      "cost_usd": 0.057288,
+      "build_seconds": 3.897901250005816,
+      "validate_seconds": 5.154268126003444
+     },
+     "economics": {
+      "est_saving_per_run": 0.0508539696,
+      "profiled_cumtime": 0.054611946,
+      "profiled_ncalls": 378
+     },
+     "provider": "claude",
+     "updated": 1797080994.455501
+    }
+   ]
+  },
+  "torch_orchestration": {
+   "script": "pytorch/orchestration.py",
+   "native_stats": [],
+   "python": {
+    "median": 0.5281856250076089,
+    "min": 0.5259737500018673,
+    "max": 0.5414475840079831,
+    "stdev": 0.006180143327348257,
+    "n": 7
+   },
+   "rit-off": {
+    "median": 0.5363166659954004,
+    "min": 0.5238160840090131,
+    "max": 0.5494712079962483,
+    "stdev": 0.009761003843434365,
+    "n": 7
+   },
+   "rit": {
+    "median": 0.5425642500049435,
+    "min": 0.5207588750054128,
+    "max": 0.5480841250100639,
+    "stdev": 0.01076096204125592,
+    "n": 7
+   },
+   "rit-profile": {
+    "median": 1.4239065419969847,
+    "min": 1.4201045829977375,
+    "max": 1.4609527089924086,
+    "stdev": 0.022566356885717124,
+    "n": 3
+   },
+   "rit-cold": {
+    "median": 0.5374742909916677,
+    "min": 0.5181946659868117,
+    "max": 0.5375666249892674,
+    "stdev": 0.011157846726913775,
+    "n": 3
+   },
+   "identical_output": true,
+   "speedup_end_to_end": 0.9734987607510013,
+   "launcher_overhead_s": 0.008131040987791494,
+   "profiling_overhead_x": 2.6958449351522438,
+   "entries": []
+  }
+ }
+}

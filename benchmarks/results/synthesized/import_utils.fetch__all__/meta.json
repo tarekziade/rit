@@ -1,0 +1,159 @@
+{
+ "qualname": "fetch__all__",
+ "file": "/Users/tarek/Dev/rit/.venv/lib/python3.13/site-packages/transformers/utils/import_utils.py",
+ "module": "transformers.utils.import_utils",
+ "line": 3138,
+ "signature": [
+  "str"
+ ],
+ "return_type": "list[str]",
+ "params": [
+  "file_content"
+ ],
+ "source_hash": "c5cb3237d431067bf9c59c41b1b3a200f4a321833cce02b8b690e89b6d16ee71",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/.venv/lib/python3.13/site-packages/transformers/utils/import_utils.py",
+  "qualname": "fetch__all__",
+  "source_hash": "c5cb3237d431067bf9c59c41b1b3a200f4a321833cce02b8b690e89b6d16ee71",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "str"
+  ],
+  "return_type": "list[str]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/examples/generate.py",
+  "arg0": "examples/generate.py",
+  "id": "dcfe52e578b1cce9"
+ },
+ "economics": {
+  "est_saving_per_run": 0.260026806,
+  "profiled_cumtime": 0.27973641,
+  "profiled_ncalls": 3421,
+  "measured_speedup": 1.8069284417815927,
+  "opt_seconds": 42.58373416498944,
+  "est_saving_per_run_measured": 0.12492319021129275,
+  "break_even_runs": 340.8793362782691
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 13.789126333009335,
+   "cost_usd": 0.048096,
+   "build_seconds": 2.1279985419969307,
+   "validate_seconds": 5.62671479099663,
+   "speedup": 1.8069284417815927
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 12.754592040990246,
+   "cost_usd": 0.05336400000000001,
+   "build_seconds": 2.5673790410073707,
+   "validate_seconds": 5.717923416988924,
+   "speedup": 1.6766233307735938
+  }
+ ],
+ "costs": {
+  "synth_seconds": 26.54371837399958,
+  "cost_usd": 0.10146000000000001,
+  "build_seconds": 4.695377583004301,
+  "validate_seconds": 11.344638207985554
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 1.8069284417815927,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 1.6766233307735938,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "literal",
+ "modname": "rit_9f24c00f35112419",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/be4d8e8ad034baf6ed2b/rit_9f24c00f35112419.cpython-313-darwin.so",
+ "so_sha256": "79130058ac3cbc4494e1feb5a0eb420837576392b95109763d63f9d2cbdfaa71",
+ "src_sha256": "b4c74deea2b680590a4e63e683b5c8b7f24dfed1e673c284966bf82473194034",
+ "speedup": 1.8069284417815927,
+ "bench": {
+  "samples": 12,
+  "python_seconds": 0.0004781723083340239,
+  "native_seconds": 0.0002646326756927664,
+  "speedup": 1.8069284417815927,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": 215.29150373567063,
+  "per_call_python_us": 39.84769236116866,
+  "per_call_native_us": 22.0527229743972
+ },
+ "validation": {
+  "counts": {
+   "checked": 540,
+   "skipped_timeout": 0,
+   "native_fallback": 0,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 24
+   },
+   "edge": {
+    "n": 16
+   },
+   "hypothesis": {
+    "n": 500,
+    "max_examples": 500,
+    "seed": 0
+   },
+   "guard": {
+    "n": 13,
+    "bad": 0
+   }
+  },
+  "seconds": 5.62671479099663,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 216158,
+   "native_ok": 192252,
+   "guard_fallbacks": 23906,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797081048.1641002
+}

@@ -1,0 +1,10 @@
+[package]
+name = "rit_runtime"
+version = "0.1.0"
+edition = "2021"
+description = "Rust in Time runtime support: strict Python<->Rust conversion and Python-semantics helpers"
+license = "Apache-2.0"
+
+[dependencies]
+pyo3 = { version = "=0.30.1" }
+indexmap = "2"

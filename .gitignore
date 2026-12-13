@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.egg-info/
+target/
+.hypothesis/
+/build/
+benchmarks/results/raw/
+.pytest_cache/
+*.so
+.DS_Store

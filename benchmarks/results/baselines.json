@@ -1,0 +1,257 @@
+[
+ {
+  "function": "count_inversions",
+  "file": "inversions.py",
+  "signature": [
+   "list[int]"
+  ],
+  "n_inputs": 6,
+  "python_s": 0.5940332929749275,
+  "mypyc_build_s": 1.3233191250037635,
+  "mypyc_correct": true,
+  "mypyc_s": 0.05011651025051833,
+  "literal_correct": true,
+  "literal_s": 0.0016722978592724758,
+  "optimized_correct": true,
+  "optimized_s": 0.00018852404885194574,
+  "mypyc_speedup": 11.85304583271106,
+  "literal_speedup": 355.21978915488086,
+  "optimized_speedup": 3150.968253612258
+ },
+ {
+  "function": "moving_average",
+  "file": "lists.py",
+  "signature": [
+   "list[float]",
+   "int"
+  ],
+  "n_inputs": 1,
+  "python_s": 0.11073433399724308,
+  "mypyc_build_s": 0.8955117500008782,
+  "mypyc_correct": true,
+  "mypyc_s": 0.028008249995764345,
+  "literal_correct": true,
+  "literal_s": 0.022899624993442558,
+  "optimized_correct": true,
+  "optimized_s": 0.023065417000907473,
+  "mypyc_speedup": 3.9536327337120065,
+  "literal_speedup": 4.835639624183912,
+  "optimized_speedup": 4.800881509876297
+ },
+ {
+  "function": "count_primes",
+  "file": "primes.py",
+  "signature": [
+   "int"
+  ],
+  "n_inputs": 5,
+  "python_s": 1.1497130830248352,
+  "mypyc_build_s": 0.9248355409945361,
+  "mypyc_correct": true,
+  "mypyc_s": 0.7222950010036584,
+  "literal_correct": true,
+  "literal_s": 0.021917546622717055,
+  "optimized_correct": true,
+  "optimized_s": 0.00030306771290611323,
+  "mypyc_speedup": 1.591750021012553,
+  "literal_speedup": 52.456285496533766,
+  "optimized_speedup": 3793.5848461066607
+ },
+ {
+  "function": "pairs_with_sum",
+  "file": "inversions.py",
+  "signature": [
+   "list[int]",
+   "int"
+  ],
+  "n_inputs": 6,
+  "python_s": 0.5456187509989832,
+  "mypyc_build_s": 0.999275916008628,
+  "mypyc_correct": true,
+  "mypyc_s": 0.05052383350266609,
+  "literal_correct": true,
+  "literal_s": 0.0070556640303038876,
+  "optimized_correct": true,
+  "optimized_s": 5.772626781563872e-05,
+  "mypyc_speedup": 10.79923499807653,
+  "literal_speedup": 77.33060257058234,
+  "optimized_speedup": 9451.827939778374
+ },
+ {
+  "function": "run_length",
+  "file": "lists.py",
+  "signature": [
+   "list[int]"
+  ],
+  "n_inputs": 1,
+  "python_s": 0.09255412500351667,
+  "mypyc_build_s": 0.9060100829956355,
+  "mypyc_correct": true,
+  "mypyc_s": 0.024510625007678755,
+  "literal_correct": true,
+  "literal_s": 0.03189758399093989,
+  "optimized_correct": true,
+  "optimized_s": 0.031134874996496364,
+  "mypyc_speedup": 3.7760818002201524,
+  "literal_speedup": 2.9016029875430536,
+  "optimized_speedup": 2.9726833659660388
+ },
+ {
+  "function": "histogram",
+  "file": "lists.py",
+  "signature": [
+   "list[float]",
+   "int",
+   "float",
+   "float"
+  ],
+  "n_inputs": 1,
+  "python_s": 0.08167991699883714,
+  "mypyc_build_s": 0.895093667000765,
+  "mypyc_correct": true,
+  "mypyc_s": 0.02056487499794457,
+  "literal_correct": true,
+  "literal_s": 0.0036751355000887997,
+  "optimized_correct": true,
+  "optimized_s": 0.003455739624769194,
+  "mypyc_speedup": 3.9718168482424976,
+  "literal_speedup": 22.22500830156155,
+  "optimized_speedup": 23.63601598146807
+ },
+ {
+  "function": "matmul",
+  "file": "nested_loops.py",
+  "signature": [
+   "list[list[float]]",
+   "list[list[float]]"
+  ],
+  "n_inputs": 1,
+  "python_s": 0.2494760419940576,
+  "mypyc_build_s": 0.9072289159958018,
+  "mypyc_correct": true,
+  "mypyc_s": 0.08575083300820552,
+  "literal_correct": true,
+  "literal_s": 0.010039895998488646,
+  "optimized_correct": true,
+  "optimized_s": 0.0021280208120515454,
+  "mypyc_speedup": 2.909313335418971,
+  "literal_speedup": 24.848468752227358,
+  "optimized_speedup": 117.23383558149841
+ },
+ {
+  "function": "cooccurrence",
+  "file": "dicts.py",
+  "signature": [
+   "list[int]",
+   "int"
+  ],
+  "n_inputs": 1,
+  "python_s": 0.5112121249985648,
+  "mypyc_build_s": 0.9179307080048602,
+  "mypyc_correct": true,
+  "mypyc_s": 0.2553682080033468,
+  "literal_correct": true,
+  "literal_s": 0.03407150000566617,
+  "optimized_correct": true,
+  "optimized_s": 0.008787208502326393,
+  "mypyc_speedup": 2.001862835611334,
+  "literal_speedup": 15.004097997257212,
+  "optimized_speedup": 58.17685159777677
+ },
+ {
+  "function": "word_lengths",
+  "file": "strings.py",
+  "signature": [
+   "str"
+  ],
+  "n_inputs": 12,
+  "python_s": 0.0009879794121445684,
+  "mypyc_build_s": 0.9089962500002002,
+  "mypyc_correct": true,
+  "mypyc_s": 0.0012318554649368707,
+  "literal_correct": true,
+  "literal_s": 5.168848657000069e-05,
+  "optimized_correct": true,
+  "optimized_s": 2.2740376649288407e-05,
+  "mypyc_speedup": 0.80202543258206,
+  "literal_speedup": 19.11410988608783,
+  "optimized_speedup": 43.446044336978225
+ },
+ {
+  "function": "blur",
+  "file": "nested_loops.py",
+  "signature": [
+   "list[list[float]]"
+  ],
+  "n_inputs": 12,
+  "python_s": 0.11484382175694918,
+  "mypyc_build_s": 0.9718573330028448,
+  "mypyc_correct": true,
+  "mypyc_s": 0.03441694787215965,
+  "literal_correct": true,
+  "literal_s": 0.0193902578757843,
+  "optimized_correct": true,
+  "optimized_s": 0.017724835937769967,
+  "mypyc_speedup": 3.3368392276831713,
+  "literal_speedup": 5.922758866470411,
+  "optimized_speedup": 6.47926007101864
+ },
+ {
+  "function": "caesar",
+  "file": "strings.py",
+  "signature": [
+   "str",
+   "int"
+  ],
+  "n_inputs": 12,
+  "python_s": 0.0017616334765193642,
+  "mypyc_build_s": 0.9745720829960192,
+  "mypyc_correct": true,
+  "mypyc_s": 0.0011975231054179858,
+  "literal_correct": true,
+  "literal_s": 3.020158124122929e-05,
+  "optimized_correct": true,
+  "optimized_s": 1.0680516539629537e-05,
+  "mypyc_speedup": 1.4710642897403472,
+  "literal_speedup": 58.32918026538602,
+  "optimized_speedup": 164.93897743455656
+ },
+ {
+  "function": "fetch__all__",
+  "file": "import_utils.py",
+  "signature": [
+   "str"
+  ],
+  "n_inputs": 12,
+  "python_s": 0.00046175084130339883,
+  "mypyc_build_s": 3.690245291989413,
+  "mypyc_correct": true,
+  "mypyc_s": 0.0010487397599732162,
+  "literal_correct": true,
+  "literal_s": 0.00023290203076697935,
+  "optimized_correct": true,
+  "optimized_s": 0.00025701116871879037,
+  "mypyc_speedup": 0.44029115603969426,
+  "literal_speedup": 1.9825968875530537,
+  "optimized_speedup": 1.796617803052073
+ },
+ {
+  "function": "bigram_counts",
+  "file": "dicts.py",
+  "signature": [
+   "list[str]"
+  ],
+  "n_inputs": 1,
+  "python_s": 0.11707266699522734,
+  "mypyc_build_s": 0.895458040991798,
+  "mypyc_correct": true,
+  "mypyc_s": 0.08347908400173765,
+  "literal_correct": true,
+  "literal_s": 0.04389145800087135,
+  "optimized_correct": true,
+  "optimized_s": 0.04490512500342447,
+  "mypyc_speedup": 1.4024191615805275,
+  "literal_speedup": 2.6673223521739278,
+  "optimized_speedup": 2.6071114819588934
+ }
+]

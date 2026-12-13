@@ -1,0 +1,166 @@
+{
+ "qualname": "moving_average",
+ "file": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+ "module": "__main__",
+ "line": 4,
+ "signature": [
+  "list[float]",
+  "int"
+ ],
+ "return_type": "list[float]",
+ "params": [
+  "xs",
+  "w"
+ ],
+ "source_hash": "c6512ed070fe38226a85e0bd3d20af431d73ac009f67891be7ee4cfc72c73e99",
+ "deps": [],
+ "deps_hash": "44136fa355b3678a",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+  "qualname": "moving_average",
+  "source_hash": "c6512ed070fe38226a85e0bd3d20af431d73ac009f67891be7ee4cfc72c73e99",
+  "deps_hash": "44136fa355b3678a",
+  "constants": {},
+  "signature": [
+   "list[float]",
+   "int"
+  ],
+  "return_type": "list[float]"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/benchmarks/python/lists.py",
+  "arg0": "benchmarks/python/lists.py",
+  "id": "b0e1087f06a05648"
+ },
+ "economics": {
+  "est_saving_per_run": 0.24917476253333337,
+  "profiled_cumtime": 0.26697329200000003,
+  "profiled_ncalls": 1,
+  "measured_speedup": 4.578904053954762,
+  "opt_seconds": 86.02835795801366,
+  "est_saving_per_run_measured": 0.20866822841837346,
+  "break_even_runs": 412.2733902045184
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 10.893718541003182,
+   "cost_usd": 0.024479599999999997,
+   "build_seconds": 2.1999115840008017,
+   "validate_seconds": 28.67246695799986,
+   "speedup": 4.01842054694532
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 13.348444917006418,
+   "cost_usd": 0.05008,
+   "build_seconds": 2.19831737500499,
+   "validate_seconds": 28.715498582998407,
+   "speedup": 4.578904053954762
+  }
+ ],
+ "costs": {
+  "synth_seconds": 24.2421634580096,
+  "cost_usd": 0.0745596,
+  "build_seconds": 4.398228959005792,
+  "validate_seconds": 57.387965540998266
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 4.01842054694532,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 4.578904053954762,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_0a10fdfcbe2362fd",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/rit-m2/entries/1dc9e807b8d4da42aedd/rit_0a10fdfcbe2362fd.cpython-313-darwin.so",
+ "so_sha256": "71974b94bf6d7fa0fb10d527c352587c663e17b3544935a8c9b2c6340e30df8c",
+ "src_sha256": "c4c0185559b793057d6dda6b13ca6cd12a76433d503d10c61c99bdcb4f7f9894",
+ "speedup": 4.578904053954762,
+ "bench": {
+  "samples": 1,
+  "python_seconds": 0.11486333300126716,
+  "native_seconds": 0.025085333007154986,
+  "speedup": 4.578904053954762,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": -938417.0116391033,
+  "per_call_python_us": 114863.33300126716,
+  "per_call_native_us": 25085.333007154986
+ },
+ "validation": {
+  "counts": {
+   "checked": 65,
+   "skipped_timeout": 0,
+   "native_fallback": 4,
+   "panics": 0,
+   "exceptions_matched": 20
+  },
+  "stages": {
+   "replay": {
+    "n": 1
+   },
+   "edge": {
+    "n": 24
+   },
+   "hypothesis": {
+    "n": 40,
+    "max_examples": 40,
+    "seed": 0
+   },
+   "guard": {
+    "n": 26,
+    "bad": 0
+   },
+   "oracle": {
+    "n": 294,
+    "skipped_fallback": 6
+   }
+  },
+  "seconds": 28.715498582998407,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 36,
+   "native_ok": 5,
+   "guard_fallbacks": 31,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797081151.167517
+}
