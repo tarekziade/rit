@@ -177,7 +177,8 @@ _FENCE = re.compile(r"```(?:rust|rs)?\s*\n(.*?)```", re.S)
 
 FORBIDDEN_PATTERNS = [
     (r"\bunsafe\b", "unsafe code"),
-    (r"std\s*::\s*(fs|net|process|env|os|ptr|thread|io|ffi|arch|alloc|panic)\b", "forbidden std module"),
+    (r"\b(std|core)\s*::\s*(fs|net|process|env|os|ptr|thread|io|ffi|arch|alloc|panic)\b", "forbidden std module"),
+    (r"\b(std|core|alloc)\s+as\b", "renamed crate root"),
     (r"\bmem\s*::\s*(transmute|forget|zeroed|uninitialized)", "forbidden std::mem function"),
     (r"\b(include|include_str|include_bytes|env|option_env|asm|global_asm|concat_idents)\s*!", "forbidden macro"),
     (r"\b(print|println|eprint|eprintln|dbg)\s*!", "printing"),
@@ -204,13 +205,24 @@ def _strip_comments(src: str) -> str:
     return re.sub(r"//[^\n]*", "", src)
 
 
+_FORBIDDEN_MODULES = {"fs", "net", "process", "env", "os", "ptr", "thread", "io", "ffi", "arch", "alloc", "panic"}
+
+
 def static_check(src: str, req: SynthesisRequest) -> list[str]:
+    """Best-effort capability scan of generated Rust. A heuristic, not a security
+    boundary: it rejects the obvious routes to I/O, processes and unsafe code."""
     problems = []
     code = _strip_comments(src)
     for pat, what in FORBIDDEN_PATTERNS:
         m = re.search(pat, code)
         if m:
             problems.append(f"{what}: `{m.group(0)}`")
+    # Grouped imports (`use std::{fs, io};`) escape the path regexes above: check every
+    # identifier of every `use` tree rooted at std/core.
+    for tree in re.findall(r"\buse\s+([^;]+);", code, flags=re.S):
+        idents = re.findall(r"[A-Za-z_]\w*", tree)
+        if idents and idents[0] in ("std", "core") and _FORBIDDEN_MODULES & set(idents[1:]):
+            problems.append(f"forbidden std module in import: `use {' '.join(tree.split())};`")
     for line in code.splitlines():
         if line.strip().startswith("use ") and not _ALLOWED_USE.match(line):
             problems.append(f"disallowed import: `{line.strip()}`")

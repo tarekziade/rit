@@ -28,6 +28,22 @@ def test_static_check_rejects_foreign_crates():
     assert static_check("use reqwest::get;\n" + OK, REQ)
 
 
+@pytest.mark.parametrize("imports", [
+    "use std::{fs};",
+    "use std::{io, process};",
+    "use std::{\n    collections::HashMap,\n    net,\n};",
+    "use core::ptr;",
+    "use std as s;",
+])
+def test_static_check_rejects_grouped_and_renamed_imports(imports):
+    # Regression: grouped imports used to slip past the `std::fs` path regex.
+    assert static_check(imports + "\n" + OK, REQ)
+
+
+def test_static_check_allows_grouped_collections():
+    assert static_check("use std::collections::{HashMap, HashSet};\nuse std::cmp::Ordering;\n" + OK, REQ) == []
+
+
 def test_extract_rust():
     assert extract_rust("blah\n```rust\n" + OK + "```\n") == OK
 

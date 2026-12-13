@@ -1,0 +1,28 @@
+$ time rit examples/primes.py
+primes below 300000..300004: 129985
+[rit] profiled in 1.26s: Python 100% / native 0% of profiled time, 150 hot functions (95 with runtime types) -> ~/.cache/rit/profiles/f565c7537f4fbccd
+[rit] optimising in the background with claude (log: ~/.cache/rit/profiles/f565c7537f4fbccd/optimize.log); later runs use the results
+rit examples/primes.py  1.33s user 0.02s system 98% cpu 1.374 total
+
+$ cat ~/.cache/rit/profiles/f565c7537f4fbccd/optimize.log
+[rit] 3 hot functions analysed, 2 eligible, 1 selected for synthesis with claude
+[rit] count_primes(int) -> int: synthesising [literal, optimized]
+[rit]   literal#1: correct; speedup 51.10x (native fraction 100%)
+[rit]   optimized#1: correct; speedup 3703.79x (native fraction 100%)
+[rit] count_primes: ACTIVE (optimized, 3703.79x, 23s synthesis, $0.091)
+[rit] optimisation finished in 107s: 1 active, 0 rejected
+
+$ time rit examples/primes.py
+primes below 300000..300004: 129985
+rit examples/primes.py  0.02s user 0.01s system 19% cpu 0.165 total
+
+$ time rit examples/primes.py
+primes below 300000..300004: 129985
+rit examples/primes.py  0.02s user 0.01s system 95% cpu 0.030 total
+
+$ time rit examples/primes.py
+primes below 300000..300004: 129985
+rit examples/primes.py  0.02s user 0.01s system 95% cpu 0.030 total
+
+
+[exited with code 0]

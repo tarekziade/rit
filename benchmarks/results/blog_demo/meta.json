@@ -1,0 +1,165 @@
+{
+ "qualname": "count_primes",
+ "file": "/Users/tarek/Dev/rit/examples/primes.py",
+ "module": null,
+ "line": 18,
+ "signature": [
+  "int"
+ ],
+ "return_type": "int",
+ "params": [
+  "limit"
+ ],
+ "source_hash": "a06147812f8af9bdde85c05a30c6373338bc617d9accdfa8675d4f9d43900a59",
+ "deps": [
+  "is_prime"
+ ],
+ "deps_hash": "90a0533f73416f97",
+ "constants": {},
+ "material": {
+  "file": "/Users/tarek/Dev/rit/examples/primes.py",
+  "qualname": "count_primes",
+  "source_hash": "a06147812f8af9bdde85c05a30c6373338bc617d9accdfa8675d4f9d43900a59",
+  "deps_hash": "90a0533f73416f97",
+  "constants": {},
+  "signature": [
+   "int"
+  ],
+  "return_type": "int"
+ },
+ "build": {
+  "rit": "0.1.0",
+  "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)",
+  "pyo3": "0.30.1",
+  "profile": "release,opt3,lto-thin,cgu1,panic-unwind",
+  "runtime": "c48ef905872d9854",
+  "abi": {
+   "python": "cpython-313",
+   "ext_suffix": ".cpython-313-darwin.so",
+   "platform": "darwin",
+   "machine": "arm64",
+   "gil_disabled": false
+  }
+ },
+ "abi": "a76379e3a413319a",
+ "provider": "claude",
+ "call_share": 1.0,
+ "target": {
+  "kind": "script",
+  "path": "/Users/tarek/Dev/rit/examples/primes.py",
+  "arg0": "examples/primes.py",
+  "id": "f565c7537f4fbccd"
+ },
+ "economics": {
+  "est_saving_per_run": 1.168875366666667,
+  "profiled_cumtime": 1.252368125,
+  "profiled_ncalls": 5,
+  "measured_speedup": 3703.78814373935,
+  "opt_seconds": 106.99734204202832,
+  "est_saving_per_run_measured": 1.2520299933152501,
+  "break_even_runs": 85.45908853086664
+ },
+ "attempts": [
+  {
+   "strategy": "literal",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 6.098823000007542,
+   "cost_usd": 0.031764,
+   "build_seconds": 7.737071417010156,
+   "validate_seconds": 28.611367750010686,
+   "speedup": 51.0957013723468
+  },
+  {
+   "strategy": "optimized",
+   "attempt": 1,
+   "stage": "ok",
+   "ok": true,
+   "detail": "",
+   "synth_seconds": 17.21834074999788,
+   "cost_usd": 0.059300000000000005,
+   "build_seconds": 2.3709384169924306,
+   "validate_seconds": 44.96080070800963,
+   "speedup": 3703.78814373935
+  }
+ ],
+ "costs": {
+  "synth_seconds": 23.31716375000542,
+  "cost_usd": 0.091064,
+  "build_seconds": 10.108009834002587,
+  "validate_seconds": 73.57216845802031
+ },
+ "strategy_results": {
+  "literal": {
+   "speedup": 51.0957013723468,
+   "attempt": 1
+  },
+  "optimized": {
+   "speedup": 3703.78814373935,
+   "attempt": 1
+  }
+ },
+ "status": "active",
+ "strategy": "optimized",
+ "modname": "rit_7f5cbcf5dc141bb8",
+ "so": "/private/tmp/claude-501/s/271198240756/scratchpad/blog-llm/entries/d3392edbe24a06beaea1/rit_7f5cbcf5dc141bb8.cpython-313-darwin.so",
+ "so_sha256": "72e0d7b32d40d316bc3640d84cd324b57a937742b42cb21eafde833f9b7bc3e0",
+ "src_sha256": "42a5949534edfef4ee5a163b67b021e5cc1c9a37387ec296c8de17237946b479",
+ "speedup": 3703.78814373935,
+ "bench": {
+  "samples": 5,
+  "python_seconds": 1.1411573750083335,
+  "native_seconds": 0.0003081054668143679,
+  "speedup": 3703.78814373935,
+  "native_fraction": 1.0,
+  "fallback_overhead_ns": -4011915.996670723,
+  "per_call_python_us": 228231.4750016667,
+  "per_call_native_us": 61.62109336287358
+ },
+ "validation": {
+  "counts": {
+   "checked": 56,
+   "skipped_timeout": 7,
+   "native_fallback": 2,
+   "panics": 0,
+   "exceptions_matched": 0
+  },
+  "stages": {
+   "replay": {
+    "n": 5
+   },
+   "edge": {
+    "n": 18
+   },
+   "hypothesis": {
+    "n": 40,
+    "max_examples": 40,
+    "seed": 0
+   },
+   "guard": {
+    "n": 13,
+    "bad": 0
+   },
+   "oracle": {
+    "n": 186,
+    "skipped_fallback": 0
+   }
+  },
+  "seconds": 44.96080070800963,
+  "sandbox": "sandbox-exec",
+  "stats": {
+   "calls": 15163,
+   "native_ok": 15145,
+   "guard_fallbacks": 18,
+   "runtime_fallbacks": 0,
+   "panics": 0,
+   "raised": 0,
+   "shadow_checks": 0,
+   "shadow_mismatches": 0,
+   "disabled": false
+  }
+ },
+ "updated": 1797162044.123515
+}

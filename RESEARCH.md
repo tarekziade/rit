@@ -270,13 +270,22 @@ non-literal strategies) the N-version oracle at up to 100× the observed sizes. 
 behavior was matched where it occurred (e.g. 125 IndexError/ZeroDivisionError cases for
 `blur`, 29 for `matmul`). Across the measured end-to-end runs, no guard fallback, runtime
 fallback, panic or shadow mismatch occurred. The test suite also checks the negative cases: a
-subtly wrong `fsum` (naive summation) is rejected by validation, and a planted
-`if n == 77777` bug that validation cannot see is caught by shadow execution, which deoptimizes
-the native persistently (`tests/test_pipeline.py`).
+subtly wrong `fsum` (naive summation, and a float `0.0` where Python returns the int `0` for
+an empty list) is rejected by validation. A planted `if n == 77777: return 42` bug that
+validation cannot see is caught by shadow execution, which deoptimizes the native persistently,
+**but only when shadowing is forced on every call** (`tests/test_pipeline.py` sets
+`RIT_SHADOW_FIRST=100000`).
 
-What this is *not*: a proof of equivalence. The planted-bug test shows the limit. A
-discrepancy on an input that neither validation nor runtime shadowing samples would go
-unnoticed.
+**Correction (2026-12-13): under the default shadow policy the planted bug goes undetected.**
+Rerunning `tests/data/shadow.py` with default settings printed `683041750 42` instead of
+`683041750 3024591976` on three consecutive runs. 4 of 301 calls were shadowed (the first
+four, since each Python call costs under 50 µs), and the buggy input is the last call. The
+1 % budget gives `every = ⌈446.28/0.01⌉ = 44,628`, so periodic shadowing never fires in a
+301-call program.
+
+What this is *not*: a proof of equivalence. The planted-bug result shows the limit concretely:
+a discrepancy on an input that neither validation nor sampled shadowing reaches produces a
+**silently wrong result**.
 
 ### 4.6 An ML evaluation pipeline: ROUGE on CNN/DailyMail (`results/rouge_lead3.json`)
 
@@ -347,9 +356,16 @@ Generated Rust is untrusted. Layers, in order:
 1. **Fixed scaffold**: the model writes only `generated.rs`; manifest, bindings, guards and
    conversion are RiT's (`rust/rit_runtime`). Dependency allowlist: pyo3, indexmap. No build
    scripts; offline builds against a lockfile resolved from a trusted seed crate.
-2. **Static capability scan**: rejects `unsafe`, `std::{fs,net,process,env,os,ptr,thread,io,ffi,
-   arch,alloc,panic}`, `extern`, file-including macros (`include_str!`...), printing,
-   `static mut`, module declarations, foreign crates, crate-level attributes.
+2. **Static capability scan** (regex-based, a heuristic): rejects `unsafe`,
+   `std::`/`core::{fs,net,process,env,os,ptr,thread,io,ffi,arch,alloc,panic}` (including inside
+   grouped `use` trees), renamed crate roots, `extern`, file-including macros (`include_str!`...),
+   printing, `static mut`, module declarations, foreign crates, crate-level attributes.
+   *Correction (2026-12-13)*: until this date, grouped imports (`use std::{fs, process};`) and
+   `core::ptr` passed the scan. That was found while writing the blog post and fixed, with
+   regression tests. None of the 38 Rust files Claude generated in these experiments used
+   such imports (all 38 pass the fixed scan). A regex scan is not a security boundary; a
+   real one would check the compiled crate's dependencies and symbols, or run the native
+   out of process.
 3. **Sandboxed build and validation** (macOS `sandbox-exec`; Linux `bwrap`/`unshare`): no network,
    writes only to the work directory, no reads of `$HOME` content except toolchain and
    interpreter paths; validator RSS limited by the parent (macOS ignores `RLIMIT_AS`).
@@ -398,6 +414,9 @@ unless `--share-inputs` is given (aggregate size/range statistics are).
   was not broken. Scaffold errors are now detected and are not sent to the model.
 * **Sequential benchmarking** of Transformers configurations produced a spurious 14–24 %
   regression (§4.3).
+* **Overstated safeguards**, found while writing the blog post (2026-12-13): the
+  shadow-execution test only passed because it forced shadowing on every call, and the static
+  scan could be bypassed with grouped imports. Both are corrected above (§4.5, trust model).
 * **Cost model vs tests**: the provider-aware cost model correctly declined tiny test functions,
   silently breaking tests that assumed selection. `--only` now overrides economics but never
   eligibility.
