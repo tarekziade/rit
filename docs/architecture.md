@@ -6,7 +6,8 @@ rit app.py
   ├─ first run ──► rust_in_time.profiler  (cProfile + sys.monitoring recorder)
   │                   profile.json  : self/inclusive time, calls, callers, native-vs-Python split,
   │                                   observed argument/return types, captured constants
-  │                   samples.json  : bounded representative inputs (plain data only)
+  │                   samples.json  : bounded representative inputs (plain data)
+  │                   samples_obj.pkl: pickled inputs of non-plain calls (Cython units)
   │
   ├─ background ──► rust_in_time.optimizer
   │                   candidates.py : static eligibility (restricted pure subset), dependencies,
@@ -15,14 +16,18 @@ rit app.py
   │                   providers/    : claude CLI | Anthropic API | ollama | manual
   │                   compiler.py   : fixed crate scaffold + maturin build (offline, sandboxed)
   │                   validator.py  : sandboxed differential testing + benchmark (separate process)
+  │                   cython_*.py   : Cython backend: purity eligibility, safe-subset scanner,
+  │                                   fixed dispatcher, sandboxed build, object validator
   │                   cache.py      : content-addressed entries, startup index
   │
   └─ later runs ──► rust_in_time.runtime
                       import hook / __main__ compiler: AST rewrite inserts install() after defs
                       install(): integrity check, constants check, load extension, wire fallback chain,
                                  shadow policy, torch.compile polyfill
-                      native dispatcher (rit_runtime, Rust): guard → body → convert, fallback,
-                                 panic containment, shadow execution, deoptimisation
+                      install_method(): same for a method, replaced on its class (Cython)
+                      native dispatcher (rit_runtime in Rust, or RiT's fixed Cython dispatcher):
+                                 guard → body, fallback, panic/exception containment,
+                                 shadow execution, deoptimisation
 ```
 
 ## Components
@@ -42,6 +47,11 @@ rit app.py
 | `cache.py` | `$RIT_HOME/entries/<key>/`, startup `index.json`, status management, gc |
 | `runtime.py` | interception, installation, torch.compile interop, run records |
 | `rust/rit_runtime` | strict conversions, Python-semantics helpers, `rit_module!` dispatcher |
+| `cython_candidates.py` | purity-based eligibility for functions and methods of any types, unit bundling, subsumption |
+| `cython_backend.py` | Cython prompt, memory-safe-subset scanner, fixed dispatcher template, sandboxed build |
+| `cython_optimize.py` | Cython synthesis/repair loop; sandboxed object-unit validation |
+| `cython_validator.py` | object units: pickled replay, edge/Hypothesis on plain args, purity (pickled state before/after) |
+| `methods.py` | tier-1 method what-if analysis for `rit report` (diagnostic only) |
 
 ## Trust boundary
 
@@ -62,6 +72,17 @@ compiled offline with a fixed manifest (pyo3 + rit_runtime only, no build script
 validation in a separate sandboxed process (no network, no writes outside its work dir, no reads of
 `$HOME` except toolchain/interpreter paths, RSS-limited). The `.so` hash is recorded and re-checked
 before every load.
+
+**Cython backend.** The model writes the module body defining `rit_impl`; RiT appends a fixed
+dispatcher (guards, fallback, shadow, deopt, `stats()`) with the same interface as the Rust one.
+The source is scanned for a memory-safe subset (no pointer types, address-of or pointer casts,
+no `PyMem_*`/`malloc`, no `cpython`/`libc` cimports except `libc.math`, no `noexcept`, `nogil`,
+`extern`, `include`, no directive disabling checks) and compiled with `boundscheck`,
+`wraparound`, `overflowcheck`, `initializedcheck` forced on and `cdivision` off. Units are pure,
+so any exception from `rit_impl` (an `IndexError` from a bounds check, an `OverflowError` from a C
+integer...) re-runs the original Python. Because Cython code works on Python objects, it can
+call into application objects; purity is checked statically (no writes to `self`, arguments or
+globals, no calls of methods on objects held by `self`) and dynamically during validation.
 
 This bounds what a malicious or broken generation can do *during optimisation*. It does **not**
 make the extension safe inside the application process: once loaded it runs with the

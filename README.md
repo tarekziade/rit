@@ -8,12 +8,15 @@
 **Write Python. Run Rust.** — *Optimize the execution, not the expression.*
 
 RiT is an experimental adaptive runtime layer on top of CPython. It runs your unmodified
-program, finds hot pure-Python functions, has an LLM (or any provider) synthesise Rust
-implementations specialised for the types it actually observed, builds and validates them in a
-sandbox against CPython, and transparently substitutes them on later runs — behind per-call
+program, finds hot pure-Python functions and methods, has an LLM (or any provider) synthesise
+native implementations specialised for what it actually observed, builds and validates them in
+a sandbox against CPython, and transparently substitutes them on later runs — behind per-call
 guards that fall back to the original Python whenever anything is unexpected.
 
-Rust is an implementation detail: you never write, read or maintain it (it is kept for
+The backend is **hybrid**: Rust (PyO3) for functions over plain data, and memory-safe
+**Cython** for what Rust cannot reach (methods, object state, callbacks, `Counter`/`set`...).
+On plain-data functions both compete and the fastest validated candidate wins. The generated
+code is an implementation detail: you never write, read or maintain it (it is kept for
 inspection in the cache).
 
 > Status: research prototype. Read [RESEARCH.md](RESEARCH.md) for what works, what does not,
@@ -32,13 +35,17 @@ data and methodology are in [RESEARCH.md](RESEARCH.md).
 | agentic "optimized" vs literal translation | 56.3× vs 16.3× geomean per call; the agent replaced the algorithm in 7 of 13 functions |
 | vs mypyc (deterministic, observed types) | mypyc 2.5× geomean; literal Rust wins on 12/13 |
 | ROUGE eval of CNN/DailyMail (`datasets` + `rouge_score`, unmodified) | **2.48× end to end** (7.42 s → 3.00 s), identical scores; 2 natives found inside `rouge_score`; $0.15, break-even 15 runs |
+| same, with Porter stemming (hybrid backend) | **2.8× end to end** (20.5 s → 7.2 s), identical scores: Rust `_lcs_table`, Cython `lcs_ind`, Cython method `PorterStemmer.stem` (11.5×); $0.54 |
+| MT metrics (sacrebleu chrF++, NLTK BLEU / edit distance) | **1.6× user CPU**, identical output; NLTK `edit_distance` 61.7× (Cython; not Rust-eligible); $0.22 |
+| Rust vs safe Cython on the 13 functions | safe Cython reaches 0.81× of the best Rust (geomean); unrestricted Cython ties Rust but segfaulted once |
 | Transformers SmolLM2-135M | runs unmodified with identical tokens; one native inside the library (`import transformers` −57 ms); **generation speed unchanged** |
 | `torch.compile` | coexists (fullgraph, identical tokens); no additional gain |
 | PyTorch workloads | no speedup: hotspots take tensors, or conversion costs exceed savings (correctly rejected) |
 
 ## Install
 
-Requirements: CPython ≥ 3.12 (developed on 3.13), a Rust toolchain (`rustup`), macOS or Linux.
+Requirements: CPython ≥ 3.12 (developed on 3.13), a Rust toolchain (`rustup`), a C compiler
+(for the Cython backend; installed with RiT), macOS or Linux.
 
 ```bash
 git clone <this repo> rit && cd rit
@@ -71,7 +78,7 @@ rit -m my_package                            # same for modules
 ```
 
 Providers: `claude[:model]` (Claude Code CLI), `anthropic[:model]` (API, `ANTHROPIC_API_KEY`),
-`ollama:<model>` (local), `manual:<dir>` (hand-written `<function>.rs`). Recorded input
+`ollama:<model>` (local), `manual:<dir>` (hand-written `<function>.rs` / `<qualname>.pyx`). Recorded input
 *values* are never sent unless `--share-inputs` is passed.
 
 ## Commands
@@ -81,7 +88,7 @@ Providers: `claude[:model]` (Claude Code CLI), `anthropic[:model]` (API, `ANTHRO
 | `rit app.py [args]` / `rit -m mod` | adaptive lifecycle (profile → background optimise → cached natives) |
 | `rit run app.py` | run with cached natives only |
 | `rit profile app.py` | profile: self/inclusive time, native vs Python, types, inputs |
-| `rit optimize [app.py]` | synthesise (strategies `literal,optimized`), build, validate, cache |
+| `rit optimize [app.py]` | synthesise (strategies `literal,optimized,cython`), build, validate, cache |
 | `rit report [app.py]` | hotspots, eligibility reasons, economics, cache entries, runs |
 | `rit cache list / show KEY / disable KEY / enable KEY / rm KEY / clear / gc` | manage optimisations |
 | `rit config get / set KEY VALUE` | persistent settings |
@@ -96,24 +103,37 @@ See [docs/architecture.md](docs/architecture.md). In short:
 
 1. **Profile** (cProfile + `sys.monitoring`): self vs inclusive time, native-extension time
    separated, argument/return types and bounded representative inputs of hot functions.
-2. **Select**: static eligibility for a restricted pure subset (ints/floats/bools/strs,
+2. **Select**: for Rust, static eligibility for a restricted pure subset (ints/floats/bools/strs,
    lists/tuples/dicts, loops, comprehensions, calls to eligible helpers, module constants; no
-   side effects, aliasing mutation, recursion, generators...), plus a cost model
+   side effects, aliasing mutation, recursion, generators...). For Cython, a purity analysis
+   over any types: module-level functions and methods of module-level classes that read but
+   never write `self`, arguments or globals. Plus a cost model
    (`expected runs × saving − optimisation cost`).
-3. **Synthesise** one candidate per strategy (`literal`, `optimized`); the model writes only a
-   pure `rit_impl` over Rust values; all Python-object handling is fixed RiT code.
+3. **Synthesise** one candidate per strategy (`literal`, `optimized` in Rust; `cython`); the
+   model writes only a pure `rit_impl`. For Rust it works over Rust values and all
+   Python-object handling is fixed RiT code; for Cython a scanner enforces a memory-safe subset
+   (no pointers, no manual memory, bounds/overflow checks forced on) and RiT appends a fixed
+   dispatcher.
 4. **Build** offline in a sandbox; **validate** in a separate sandboxed process: recorded-input
-   replay, edge cases, Hypothesis, guard probes, purity/aliasing checks, N-version oracle;
+   replay, edge cases, Hypothesis, guard probes, purity/aliasing checks, N-version oracle
+   (methods and object units: pickled recorded inputs, checked against the real original);
    **benchmark** the full call path. Keep the fastest correct candidate above 1.2×.
 5. **Install** on later runs by wiring the native in at module load time (no source edits),
-   with exact-type guards, fallback, panic containment, cost-bounded shadow execution and
-   persistent deoptimisation; `torch.compile` regions trace the original Python.
+   with exact-type guards (for methods, `type(self) is Class`), fallback (a Rust panic or any
+   Cython exception re-runs Python), cost-bounded shadow execution and persistent
+   deoptimisation; methods are replaced on their class; `torch.compile` regions trace the
+   original Python.
 
 ## Known limitations
 
-* Only module-level functions over ints, floats, bools, strs, and lists/tuples/dicts of those.
-  No methods, objects, tensors, generators or closures. This is why LLM decoding is not
-  accelerated: its Python overhead lives in `nn.Module` methods.
+* Rust: only module-level functions over ints, floats, bools, strs, and lists/tuples/dicts of
+  those. Cython: pure functions and methods over any objects, but a method is served natively
+  only for instances of exactly its class (methods always called on subclasses, e.g. datatrove
+  filters, are rejected for now), helpers from other modules are not bundled, and generators
+  are out. Tensors are out for both: LLM decoding is not accelerated, its Python overhead lives
+  in `nn.Module` methods.
+* Safe Cython relies on a scanner plus forced compiler checks for memory safety, a weaker
+  guarantee than Rust's language-level one.
 * Validation is testing, not proof. Expensive natives that are called rarely get almost no
   runtime shadow checks (≤ 1 % overhead budget).
 * Interception happens at import time and needs Python source. Modules imported before RiT
@@ -134,9 +154,11 @@ pytest -q          # unit + end-to-end (builds small extensions with hand-writte
 
 ```
 rust_in_time/   cli, profiler, recorder, candidates, transpiler, providers/, compiler,
-                sandbox, validator, optimizer, cache, runtime, report
+                sandbox, validator, optimizer, cache, runtime, report, methods (what-if),
+                cython_backend, cython_candidates, cython_optimize, cython_validator
 rust/rit_runtime/  Rust support crate: strict conversion, Python-semantics helpers, dispatcher
-benchmarks/     python/, pytorch/, transformers/, run.py, baselines.py, dispatch_overhead.py, results/
+benchmarks/     python/, pytorch/, transformers/, ml/ (ROUGE, MT metrics), datatrove/,
+                cython_porter/, backend_compare/, run.py, baselines.py, results/
 examples/       primes.py (+ manual Rust), generate.py (SmolLM2)
 tests/          pytest suite
 docs/           architecture.md, prior-art.md

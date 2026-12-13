@@ -9,7 +9,7 @@ description = "Rust in Time (RiT): an experimental adaptive Python runtime. Writ
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = ["maturin>=1.5", "hypothesis>=6.100"]
+dependencies = ["maturin>=1.5", "hypothesis>=6.100", "cython>=3.0"]
 
 [project.optional-dependencies]
 ml = ["torch", "transformers", "datasets", "rouge-score"]
