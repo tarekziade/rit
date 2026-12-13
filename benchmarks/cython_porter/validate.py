@@ -9,7 +9,7 @@ BUILD = Path(__file__).resolve().parent / "build"
 sys.path.insert(0, str(BUILD))
 import porter_orig  # noqa: E402
 
-VARIANTS = ["porter_cy", "porter_myc", "porter_llm"]
+VARIANTS = sys.argv[1:] or ["porter_cy", "porter_myc", "porter_llm"]
 MODES = ["NLTK_EXTENSIONS", "MARTIN_EXTENSIONS", "ORIGINAL_ALGORITHM"]
 
 

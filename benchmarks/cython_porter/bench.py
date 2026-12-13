@@ -16,7 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 BUILD = HERE / "build"
 sys.path.insert(0, str(BUILD))
-VARIANTS = ["python", "python+memo", "porter_cy", "porter_myc", "porter_llm"]
+VARIANTS = ["python", "python+memo", "porter_cy", "porter_myc", "porter_llm", "porter_safe"]
 
 
 def stemmer_class(variant):

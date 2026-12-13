@@ -500,10 +500,29 @@ its own sandboxed process against CPython in that same process.
   safe policy relies on the scanner and on Cython's checks being complete (`noexcept` is banned
   because it would swallow the check exceptions).
 
-Decision so far: hybrid is fastest (Rust for plain data, Cython where Rust cannot go). A
-Cython-only backend under the safe policy costs about 20 % on plain data and up to 4× on
-array-heavy loops, in exchange for one backend that also covers objects. Not yet measured: whether
-the object case (the Porter stemmer, §4.8, unsafe) keeps its gain under the safe policy.
+**The object case under the safe policy.** The Porter task of §4.8 was rerun under the same safe
+policy and repair budget (`benchmarks/cython_porter/synthesize_safe.py`). It passed on the first
+attempt (115 s, $0.38): 0 mismatches on the same 429,756 inputs × 3 modes × 2 lowercase settings.
+It works on Python `str` objects with bounds-checked `Py_UCS4` indexing, without C buffers. In a
+rerun of all variants (same harness as §4.8):
+
+| Porter variant | stemming only (min of 5) | stemmed ROUGE end to end (median of 3) |
+|---|---|---|
+| python | 5.920 s | 15.42 s |
+| typed Cython, unsafe (§4.8) | 43.8× (72 ns/call) | 1.77× |
+| **typed Cython, safe policy** | **26.4× (120 ns/call)** | **1.73×** |
+| python+memo (reference) | 30.4× | 1.74× |
+
+The safety tax is 0.60 on the stemmer alone and disappears end to end (1.73× vs 1.77×), because
+either version reduces the stemmer to a small fraction of the run. Scores were identical.
+
+**Decision.** Both questions are now answered with data: safe Cython reaches 0.81 of the best
+Rust on plain data, and keeps the object-code gain. A Cython-only backend is therefore viable.
+We nevertheless recommend a **hybrid**: keep Rust for plain-data functions, where it is
+faster (up to 4× on array-heavy loops), its safety comes from the language rather than a scanner,
+and the runtime crate already exists. Add a safe-Cython backend for what Rust cannot reach
+(methods, classes, callbacks, object state), selected by the same measurement-based rule. Revisit
+consolidation if maintaining two backends costs more than the ~20 % plain-data gap.
 
 ## 5. Runtime interception: options evaluated
 

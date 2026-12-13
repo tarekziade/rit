@@ -10,7 +10,8 @@
     "mismatches": {
       "porter_cy": 0,
       "porter_myc": 0,
-      "porter_llm": 0
+      "porter_llm": 0,
+      "porter_safe": 0
     }
   },
   "stem_seconds_min_of_5": {
@@ -63,5 +64,71 @@
   "notes": {
     "porter_myc": "one-line patch needed: mypyc crashes on import with mode=NLTK_EXTENSIONS class-body default",
     "python+memo": "reference only (lru_cache on stem), not compilation"
+  },
+  "rerun_with_safe": {
+    "stem_seconds_min_of_5": {
+      "python": 5.920486957998946,
+      "python+memo": 0.1946159589861054,
+      "porter_cy": 4.699353167001391,
+      "porter_myc": 6.354567082977155,
+      "porter_llm": 0.13522095797816291,
+      "porter_safe": 0.22397583298152313
+    },
+    "e2e_walls": {
+      "python": [
+        15.423,
+        15.127,
+        15.788
+      ],
+      "python+memo": [
+        8.883,
+        9.185,
+        8.827
+      ],
+      "porter_cy": [
+        13.56,
+        13.198,
+        13.87
+      ],
+      "porter_myc": [
+        14.573,
+        15.415,
+        14.644
+      ],
+      "porter_llm": [
+        8.723,
+        9.35,
+        8.704
+      ],
+      "porter_safe": [
+        8.904,
+        9.597,
+        8.909
+      ]
+    },
+    "e2e_median": {
+      "python": 15.423,
+      "python+memo": 8.883,
+      "porter_cy": 13.56,
+      "porter_myc": 14.644,
+      "porter_llm": 8.723,
+      "porter_safe": 8.909
+    },
+    "scores_identical": true,
+    "synthesis_safe": {
+      "attempts": [
+        {
+          "attempt": 1,
+          "synth_s": 114.70534929199493,
+          "cost_usd": 0.37636000000000003,
+          "build_s": 1.3753579999902286,
+          "validate": "429756 inputs x 3 modes x 2 lowercase settings\nporter_safe  mismatches: 0\n",
+          "stage": "ok"
+        }
+      ],
+      "ok": true,
+      "cost_usd": 0.37636000000000003,
+      "synth_s": 114.70534929199493
+    }
   }
 }
