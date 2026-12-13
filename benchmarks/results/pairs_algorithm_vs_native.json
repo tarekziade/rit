@@ -1,0 +1,27 @@
+[
+  {
+    "case": "program inputs",
+    "n": 3000,
+    "inputs": 6,
+    "python_quadratic_us": 88838.99299447269,
+    "rust_literal_us": 1532.861104503051,
+    "python_dense_us": 178.6264661329066,
+    "python_dict_us": 134.27528189898416,
+    "rust_optimized_us": 9.052573324434357
+  },
+  {
+    "case": "n=300k, narrow range (dense path)",
+    "n": 300000,
+    "inputs": 3,
+    "python_dense_us": 19402.381830635324,
+    "python_dict_us": 15305.25700218277,
+    "rust_optimized_us": 920.1658123553594
+  },
+  {
+    "case": "n=300k, values in +/-1e12 (hash path)",
+    "n": 300000,
+    "inputs": 3,
+    "python_dict_us": 24089.791336640094,
+    "rust_optimized_us": 7677.895834300823
+  }
+]
