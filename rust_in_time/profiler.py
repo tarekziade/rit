@@ -78,7 +78,7 @@ class Profile:
         for code, cs in self.recorder.stats.items():
             by_loc[(code.co_filename, code.co_firstlineno, code.co_name)] = (code, cs)
 
-        funcs, samples = [], {}
+        funcs, samples, obj_samples = [], {}, {}
         for row in py_entries[:top]:
             key = (row["file"], row["line"], row["name"])
             code, cs = by_loc.get(key, (None, None))
@@ -95,6 +95,9 @@ class Profile:
                 if cs.self_attrs is not None:
                     row["self_types"] = dict(cs.self_types.most_common(4))
                     row["self_attrs"] = {k: dict(v.most_common(4)) for k, v in cs.self_attrs.items()}
+                if cs.obj_samples:
+                    obj_samples[fid] = list(cs.obj_samples)
+                    row["n_obj_samples"] = len(cs.obj_samples)
                 if cs.samples:
                     try:
                         samples[fid] = [encode(s) for s in cs.samples]
@@ -120,6 +123,7 @@ class Profile:
             "functions": funcs,
             "native_top": native_entries[:25],
         }
+        self.obj_samples = obj_samples
         return prof, samples
 
 
@@ -159,10 +163,25 @@ def _all_names(code) -> set:
     return names
 
 
-def save_profile(prof: dict, samples: dict, path: Path) -> None:
+def save_profile(prof: dict, samples: dict, path: Path, obj_samples: dict | None = None) -> None:
     path.mkdir(parents=True, exist_ok=True)
     (path / "profile.json").write_text(json.dumps(prof, indent=1, default=_json_default))
     (path / "samples.json").write_text(json.dumps(samples))
+    if obj_samples:
+        import pickle
+
+        # Pickled argument tuples of non-plain calls (Cython units). Written and read only by RiT,
+        # in RIT_HOME; loading them unpickles the application's own objects.
+        (path / "samples_obj.pkl").write_bytes(pickle.dumps(obj_samples, protocol=5))
+
+
+def load_obj_samples(path: Path) -> dict:
+    p = path / "samples_obj.pkl"
+    if not p.exists():
+        return {}
+    import pickle
+
+    return pickle.loads(p.read_bytes())
 
 
 def _json_default(o):

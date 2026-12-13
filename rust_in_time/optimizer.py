@@ -41,7 +41,7 @@ class Options:
     provider: str
     allow_remote: bool = False
     share_inputs: bool = False
-    strategies: tuple = ("literal", "optimized")
+    strategies: tuple = ("literal", "optimized", "cython")
     max_candidates: int = 5
     max_attempts: int = 3
     retry: bool = False
@@ -223,6 +223,9 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
         f"{len(selected)} selected for synthesis with {provider.describe()}")
     for c in cands:
         report["candidates"].append(c.to_json())
+    use_cython = "cython" in opts.strategies and _cython_available()
+    if "cython" in opts.strategies and not use_cython:
+        log("cython strategy requested but Cython is not installed (pip install cython); Rust only")
     total_calls = 0
     for c in selected:
         sig_counts = {}
@@ -248,7 +251,7 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
             work.mkdir(parents=True)
             results, logs = [], []
             oracle = None
-            for strat in opts.strategies:
+            for strat in [x for x in opts.strategies if x != "cython"]:
                 r, lg = synthesize_candidate(c, sig, strat, provider, opts, fsamples, work, oracle)
                 if r and strat == "literal" and r.get("so"):
                     # The validated literal translation becomes the N-version oracle
@@ -259,6 +262,11 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
                     results = []
                     break
                 if r:
+                    results.append(r)
+            if use_cython and not (results == [] and any("mutat" in a.detail or "alias" in a.detail for a in logs)):
+                r, lg = _cython_plain(c, sig, provider, opts, fsamples, work, oracle)
+                logs.extend(lg)
+                if r and not r.get("impure"):
                     results.append(r)
             share = sig_counts.get(tuple(sig), 0) / max(1, sum(sig_counts.values()))
             meta = {
@@ -284,7 +292,9 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
             if best and best["speedup"] >= s.min_speedup:
                 so_dst = ed / Path(best["so"]).name
                 shutil.copy(best["so"], so_dst)
-                (ed / "generated.rs").write_text(best["src"])
+                backend = best.get("backend", "rust")
+                (ed / ("generated.pyx" if backend == "cython" else "generated.rs")).write_text(best["src"])
+                meta["backend"] = backend
                 bench = best["validation"].get("bench", {})
                 meta.update({
                     "status": "active", "strategy": best["strategy"], "modname": best["modname"], "so": str(so_dst),
@@ -313,6 +323,8 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
                 log(f"{c.qualname}: rejected ({meta['reason']})")
                 report["rejected"].append({"key": key, "qualname": c.qualname, "signature": sig, "reason": meta["reason"]})
             cache.save_meta(key, meta)
+    if use_cython:
+        _optimize_object_units(prof, profile_dir, opts, provider, report, {c.fid for c in selected}, samples)
     cache.rebuild_index()
     report["seconds"] = time.perf_counter() - t_start
     (profile_dir / "optimize.json").write_text(json.dumps(report, indent=1, default=str))
@@ -321,3 +333,146 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
 
 def _summary(v: dict) -> dict:
     return {k: v.get(k) for k in ("counts", "stages", "seconds", "sandbox", "stats")}
+
+
+# ---------------------------------------------------------------------------
+# Cython backend (hybrid): plain functions compete with Rust; object units are Cython-only
+# ---------------------------------------------------------------------------
+
+def _cython_available() -> bool:
+    try:
+        import Cython  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _cython_plain(c: Candidate, sig: list, provider, opts: Options, samples: list, work: Path, oracle):
+    from . import cython_backend as cb
+    from .cython_optimize import synthesize_cython
+
+    decoded = [decode(x) for x in samples]
+    req = cb.CythonRequest(qualname=c.qualname, kind="function", context=c.bundle, params=c.params, signature=sig,
+                           return_type=c.return_type, input_profile=input_profile(c.params, decoded),
+                           examples="\n".join(repr(x)[:400] for x in decoded[:5]) if opts.share_inputs else "")
+    defaults = _constant_defaults(c.file, c.qualname)
+    return synthesize_cython(
+        req, defaults, False, provider, opts, work,
+        validate=lambda so, modname, wd: _validate(so, modname, c, sig, samples, wd, opts.hypothesis_budget, oracle),
+        feedback=lambda res: _failure_feedback(res, opts.share_inputs))
+
+
+def _constant_defaults(file: str, qualname: str) -> dict:
+    import ast
+
+    from .candidates import module_facts
+    facts = module_facts(file)
+    node = facts.functions.get(qualname) if facts else None
+    if node is None:
+        return {}
+    params = [a.arg for a in node.args.posonlyargs + node.args.args]
+    defs = node.args.defaults
+    return {p: repr(d.value) for p, d in zip(params[len(params) - len(defs):], defs) if isinstance(d, ast.Constant)}
+
+
+def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provider, report: dict, done: set,
+                           plain_samples: dict | None = None) -> None:
+    import os
+    import pickle
+
+    from . import cython_backend as cb
+    from .cython_candidates import select_units
+    from .cython_optimize import synthesize_cython, validate_object_unit
+    from .profiler import load_obj_samples
+
+    s = settings()
+    units = select_units(prof, s, only=opts.only)
+    report["cython_units"] = [u.to_json() for u in units]
+    # Units the Rust backend did not take: methods, object-taking functions, and plain-typed
+    # functions that use constructs outside the Rust subset (lambdas, Counter, generators...).
+    pool = [u for u in units if u.fid not in done and u.eligible
+            and (u.qualname in (opts.only or ()) or (not opts.only and u.worth_it))]
+    pool = pool[: opts.max_candidates]
+    log(f"cython: {len(units)} functions/methods analysed, {sum(u.eligible for u in units)} pure, "
+        f"{len(pool)} selected for the Cython-only path")
+    if not pool:
+        return
+    obj_samples = load_obj_samples(profile_dir)
+    target = prof.get("target", {})
+    for u in pool:
+        blobs = obj_samples.get(u.fid, []) + [pickle.dumps(decode(x), protocol=5)
+                                              for x in (plain_samples or {}).get(u.fid, [])]
+        if not blobs:
+            log(f"{u.qualname}: no picklable recorded inputs; cannot validate, skipping")
+            report["rejected"].append({"qualname": u.qualname, "reason": "no picklable recorded inputs"})
+            continue
+        material = u.key_material()
+        key = cache.make_key(material)
+        existing = cache.load_meta(key)
+        if existing and not opts.retry:
+            log(f"{u.qualname}: cached ({existing.get('status')}), skipping")
+            continue
+        log(f"{u.qualname}({', '.join(u.signature)}) -> {u.return_type}: synthesising [cython, {u.kind}]")
+        ed = cache.entry_dir(key)
+        if ed.exists():
+            shutil.rmtree(ed)
+        work = ed / "candidates"
+        work.mkdir(parents=True)
+        blobs_path = ed / "samples_obj.pkl"
+        blobs_path.write_bytes(pickle.dumps(blobs, protocol=5))
+        extra = []
+        if not u.module or u.module == "__main__":
+            extra.append(os.path.dirname(u.file))
+        if target.get("cwd"):
+            extra.append(target["cwd"])
+        req = cb.CythonRequest(qualname=u.qualname, kind=u.kind, context=u.context, params=u.params,
+                               signature=u.signature, return_type=u.return_type)
+        r, logs = synthesize_cython(
+            req, u.defaults, u.kind == "method", provider, opts, work,
+            validate=lambda so, modname, wd, u=u: validate_object_unit(so, modname, u, blobs_path, wd,
+                                                                      opts.hypothesis_budget, extra),
+            feedback=lambda res: _failure_feedback(res, opts.share_inputs))
+        meta = {
+            "qualname": u.qualname, "kind": u.kind, "backend": "cython", "file": u.file,
+            "module": u.module if u.module != "__main__" else (target.get("module") or "__main__"),
+            "line": u.line, "signature": u.signature, "return_type": u.return_type, "params": u.params,
+            "source_hash": u.source_hash, "deps": u.deps, "deps_hash": u.deps_hash, "constants": u.constants,
+            "material": material, "build": build_fingerprint(), "abi": abi_key(), "provider": provider.describe(),
+            "cython": cb.cython_version(), "call_share": 1.0, "target": target, "warnings": u.warnings,
+            "economics": {"est_saving_per_run": u.est_saving_per_run, "profiled_cumtime": u.cumtime,
+                          "profiled_ncalls": u.ncalls},
+            "attempts": [a.__dict__ for a in logs],
+            "costs": {"synth_seconds": sum(a.synth_seconds for a in logs),
+                      "cost_usd": sum(a.cost_usd or 0 for a in logs),
+                      "build_seconds": sum(a.build_seconds for a in logs),
+                      "validate_seconds": sum(a.validate_seconds for a in logs)},
+        }
+        (ed / "context.py").write_text(u.context)
+        if r and not r.get("impure") and r["speedup"] >= s.min_speedup:
+            so_dst = ed / Path(r["so"]).name
+            shutil.copy(r["so"], so_dst)
+            (ed / "generated.pyx").write_text(r["src"])
+            bench = r["validation"].get("bench", {})
+            per_run = u.cumtime * (1 - 1 / r["speedup"])
+            opt_cost = meta["costs"]["synth_seconds"] + meta["costs"]["build_seconds"] + meta["costs"]["validate_seconds"]
+            meta.update({"status": "active", "strategy": "cython", "modname": r["modname"], "so": str(so_dst),
+                         "so_sha256": compiler.file_sha256(so_dst), "src_sha256": sha256(r["src"]),
+                         "speedup": r["speedup"], "bench": bench, "validation": _summary(r["validation"])})
+            meta["economics"].update({"measured_speedup": r["speedup"], "opt_seconds": opt_cost,
+                                      "est_saving_per_run_measured": per_run,
+                                      "break_even_runs": opt_cost / per_run if per_run > 0 else None})
+            log(f"{u.qualname}: ACTIVE (cython, {r['speedup']:.2f}x, {meta['costs']['synth_seconds']:.0f}s synthesis, "
+                f"${meta['costs']['cost_usd']:.3f})")
+            report["optimized"].append({"key": key, "qualname": u.qualname, "signature": u.signature,
+                                        "strategy": "cython", "speedup": r["speedup"]})
+        else:
+            if r and r.get("impure"):
+                reason = r["impure"]
+            elif r:
+                reason = f"speedup {r['speedup']:.2f}x below threshold {s.min_speedup}x"
+            else:
+                reason = "no correct Cython implementation"
+            meta.update({"status": "rejected", "reason": reason})
+            log(f"{u.qualname}: rejected ({reason})")
+            report["rejected"].append({"key": key, "qualname": u.qualname, "signature": u.signature, "reason": reason})
+        cache.save_meta(key, meta)

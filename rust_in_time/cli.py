@@ -124,7 +124,7 @@ def cmd_profile(target: dict, args: list[str]) -> int:
         _flush()
     prof, samples = p.collect(target)
     pd = profile_dir(target)
-    save_profile(prof, samples, pd)
+    save_profile(prof, samples, pd, getattr(p, "obj_samples", None))
     runtime.record_run(pd, "profile", p.wall, code)
     n_typed = sum(1 for f in prof["functions"] if "qualname" in f)
     log(f"profiled in {p.wall:.2f}s: Python {prof['python_share']:.0%} / native {1 - prof['python_share']:.0%} "
@@ -151,7 +151,7 @@ def _optimize_options(ns_provider=None, allow_remote=None, share_inputs=None, st
         provider=provider,
         allow_remote=bool(allow_remote if allow_remote is not None else conf("allow_remote", False)),
         share_inputs=bool(share_inputs if share_inputs is not None else conf("share_inputs", False)),
-        strategies=tuple((strategies or conf("strategies", "literal,optimized")).split(",")),
+        strategies=tuple((strategies or conf("strategies", "literal,optimized,cython")).split(",")),
         only=[q for o in (only or []) for q in o.split(",") if q],
         retry=retry,
         max_candidates=int(max_candidates or conf("max_candidates", 5)),
@@ -215,7 +215,7 @@ def cmd_optimize(argv: list[str]) -> int:
                     help="consent to sending function source to a remote model")
     ap.add_argument("--share-inputs", action="store_true", default=None,
                     help="also send representative recorded inputs (off by default)")
-    ap.add_argument("--strategies", help="comma separated: literal,optimized")
+    ap.add_argument("--strategies", help="comma separated: literal,optimized,cython (cython also enables methods and object-taking functions)")
     ap.add_argument("--only", action="append", help="optimise only these functions (comma-separated or repeatable); overrides the cost model")
     ap.add_argument("--retry", action="store_true", help="re-synthesise even if a cache entry exists")
     ap.add_argument("--max-candidates", type=int)

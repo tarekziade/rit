@@ -1,0 +1,77 @@
+"""Cython backend: scanner policy, and end to end on a method (manual provider, no LLM)."""
+
+import subprocess
+import sys
+
+import pytest
+from conftest import REPO, rit
+
+from rust_in_time import cache
+from rust_in_time.cython_backend import scan
+
+pytest.importorskip("Cython")
+
+OK = "def rit_impl(x):\n    return x\n"
+
+
+@pytest.mark.parametrize("snippet", [
+    "cdef int* p = NULL",
+    "cdef int f(double *x):\n    return 0",
+    "from cpython.mem cimport PyMem_Malloc",
+    "from libc.stdlib cimport malloc",
+    "# cython: boundscheck=False",
+    "@cython.boundscheck(False)\ndef g(): pass",
+    "cdef int y = 0\ncdef long z = <long>&y",
+    "cdef int h(int a) noexcept:\n    return a",
+    "with nogil:\n    pass",
+    "cdef extern from 'x.h':\n    pass",
+    "import os",
+    "def dispatch(x): pass",
+])
+def test_scanner_rejects(snippet):
+    assert scan(OK + snippet + "\n")
+
+
+@pytest.mark.parametrize("snippet", [
+    "from libc.math cimport sqrt",
+    "from array import array\ncdef long long[:] a = array('q', [0]) * 10",
+    "cdef long long k = 3 * 4",
+    "cdef Py_UCS4 ch = 'a'",
+    "s = '# cython: boundscheck=False'",
+])
+def test_scanner_accepts(snippet):
+    assert scan(OK + snippet + "\n") == []
+
+
+def python_out(script, *args):
+    return subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, cwd=REPO).stdout
+
+
+ENV = {"RIT_MIN_SHARE": "0", "RIT_MIN_SECONDS": "0", "RIT_MIN_SPEEDUP": "0"}
+
+
+def test_wrong_method_is_rejected(rit_home):
+    script = REPO / "tests" / "data" / "cymethods.py"
+    rit("profile", str(script), env=ENV)
+    rit("optimize", str(script), "--provider", f"manual:{REPO / 'tests' / 'manual_cy_wrong'}",
+        "--strategies", "cython", "--only", "Syllabifier.count", env=ENV)
+    es = [m for m in cache.all_entries() if m["qualname"] == "Syllabifier.count"]
+    assert es and es[0]["status"] == "rejected", es
+    for m in es:
+        cache.remove(m["key"])
+
+
+def test_method_end_to_end(rit_home):
+    script = REPO / "tests" / "data" / "cymethods.py"
+    rit("profile", str(script), env=ENV)
+    p = rit("optimize", str(script), "--provider", f"manual:{REPO / 'tests' / 'manual_cy'}",
+            "--strategies", "cython", "--only", "Syllabifier.count", env=ENV)
+    es = [m for m in cache.all_entries() if m["qualname"] == "Syllabifier.count"]
+    assert es and es[0]["status"] == "active", (p.stderr, es and es[0].get("reason"))
+    assert es[0]["backend"] == "cython" and es[0]["kind"] == "method"
+    assert es[0]["validation"]["counts"]["checked"] > 20
+    out = rit("run", str(script), env={"RIT_STATS": "1", "RIT_QUIET": ""})
+    assert out.stdout == python_out(script)
+    assert "Syllabifier.count" in out.stderr and " native" in out.stderr, out.stderr
+    # The Loud subclass overrides _is_vowel: its calls must take the original path (guard).
+    assert "guard fallbacks" in out.stderr and " 0 guard fallbacks" not in out.stderr, out.stderr

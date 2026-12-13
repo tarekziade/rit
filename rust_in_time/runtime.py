@@ -30,6 +30,7 @@ import json
 import os
 import sys
 import time
+import types
 from functools import partial
 from pathlib import Path
 
@@ -70,6 +71,13 @@ def rewrite(tree: ast.Module, path: str, entries: list) -> list[str]:
     inserts: dict[int, list] = {}
     wired = []
     for name, es in by_name.items():
+        if "." in name:  # method of a module-level class (Cython backend)
+            stmt = _rewrite_method(tree, facts, name, es)
+            if stmt is not None:
+                pos, st, ok = stmt
+                inserts.setdefault(pos, []).append(st)
+                wired.extend(ok)
+            continue
         node = facts.functions.get(name)
         if node is None:
             continue
@@ -97,6 +105,36 @@ def rewrite(tree: ast.Module, path: str, entries: list) -> list[str]:
         tree.body[pos + 1:pos + 1] = inserts[pos]
     ast.fix_missing_locations(tree)
     return wired
+
+
+def _rewrite_method(tree: ast.Module, facts, qual: str, es: list):
+    from .candidates import node_hash, stable_json, sha256
+
+    cls_name, meth = qual.split(".", 1)
+    idx = next((i for i, n in enumerate(tree.body) if isinstance(n, ast.ClassDef) and n.name == cls_name), None)
+    if idx is None or sum(isinstance(n, ast.ClassDef) and n.name == cls_name for n in tree.body) != 1:
+        return None
+    h = node_hash(tree.body[idx])
+    ok = []
+    for e in es:
+        deps = e.get("deps", [])
+        if e["source_hash"] != h or any(d not in facts.functions for d in deps):
+            continue
+        if sha256(stable_json({d: node_hash(facts.functions[d]) for d in deps}))[:16] != e.get("deps_hash"):
+            continue
+        ok.append(e["key"])
+    if not ok:
+        return None
+    after = [idx] + [facts.stmt_index[d] for d in es[0].get("deps", []) if d in facts.stmt_index]
+    after += [facts.stmt_index[c] for c in es[0].get("constants", {}) if c in facts.stmt_index]
+    src = (f"__import__('rust_in_time.runtime', fromlist=['install_method']).install_method("
+           f"{cls_name}, {meth!r}, {tuple(ok)!r})")
+    stmt = ast.parse(src).body[0]
+    anchor = tree.body[idx]
+    for n in ast.walk(stmt):
+        n.lineno = n.end_lineno = getattr(anchor, "end_lineno", anchor.lineno)
+        n.col_offset = n.end_col_offset = 0
+    return max(after), stmt, ok
 
 
 def _install_stmt(name: str, keys: list, anchor: ast.AST) -> ast.stmt:
@@ -189,6 +227,41 @@ def install(fn, keys):
     except Exception as ex:  # noqa: BLE001 - never break the application
         log(f"install failed for {getattr(fn, '__qualname__', fn)}: {ex}")
         return fn
+
+
+def install_method(cls, name: str, keys) -> None:
+    """Replace ``cls.<name>`` by a Cython dispatcher that serves exact instances of ``cls``
+    natively and falls back to the original method for subclasses, guard misses and declined
+    inputs. Never raises."""
+    try:
+        import sys
+
+        s = settings()
+        fn = cls.__dict__.get(name)
+        if not isinstance(fn, types.FunctionType):
+            return
+        g = sys.modules[cls.__module__].__dict__ if cls.__module__ in sys.modules else fn.__globals__
+        current = fn
+        for key in reversed(keys):
+            e = _entry(key)
+            if e is None:
+                continue
+            stale = [k for k, v in e.get("constants", {}).items() if k not in g or not strict_equal(g[k], decode(v))]
+            if stale:
+                log(f"not installing {e['qualname']}: module constants changed ({', '.join(stale)})")
+                continue
+            mod = _load_ext(e)
+            mod.set_fallback(current)
+            mod.set_owner(cls)
+            mod.set_comparator(strict_equal)
+            mod.set_event_handler(partial(_on_event, key, e["qualname"]))
+            mod.set_shadow(*shadow_policy(e, s))
+            current = mod.dispatch
+            ACTIVE.append((key, e["qualname"], mod))
+        if current is not fn:
+            setattr(cls, name, current)
+    except Exception as ex:  # noqa: BLE001 - never break the application
+        log(f"install failed for {getattr(cls, '__qualname__', cls)}.{name}: {ex}")
 
 
 # ---------------------------------------------------------------------------

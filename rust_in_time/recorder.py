@@ -43,10 +43,67 @@ class CodeStats:
     # each attribute name used by the code resolves on the receiver. Used by the
     # method what-if analysis (methods.py); not needed to optimise functions.
     self_types: Counter | None = None
+    obj_samples: list = field(default_factory=list)  # pickled argument tuples (non-plain inputs)
+    obj_attempts: int = 0
     self_attrs: dict | None = None   # name -> Counter of kinds (a type, "class:<type>", "method", ...)
 
 
 _MISSING = object()
+MAX_OBJ_SAMPLES = 12
+MAX_OBJ_BYTES = 2 << 20
+_SKIP_OBJ_MODULES = ("torch", "numpy", "tensorflow", "jax", "pandas", "pyarrow")
+
+
+class _Full(Exception):
+    pass
+
+
+class _BoundedWriter:
+    def __init__(self, limit: int):
+        self.buf, self.n, self.limit = [], 0, limit
+
+    def write(self, b) -> int:
+        self.n += len(b)
+        if self.n > self.limit:
+            raise _Full
+        self.buf.append(bytes(b))
+        return len(b)
+
+
+_IN_PICKLE = False
+
+
+def _default_reduce(cls) -> bool:
+    return (cls.__reduce_ex__ is object.__reduce_ex__ and cls.__reduce__ is object.__reduce__
+            and getattr(cls, "__getstate__", object.__getstate__) is object.__getstate__)
+
+
+def pickle_bounded(args: list) -> bytes | None:
+    """Pickle a call's arguments for later validation of Cython units, or None when they are
+    unpicklable, larger than MAX_OBJ_BYTES, hold tensors/arrays (expensive and out of scope), or
+    when a top-level argument customises pickling (that would run application code, possibly on a
+    half-initialised object, inside the monitoring callback).
+
+    Pickling can still call application code for nested objects; ``_IN_PICKLE`` stops the
+    recorder from observing (and recursively pickling) those calls."""
+    global _IN_PICKLE
+    import pickle
+
+    for a in args:
+        cls = type(a)
+        if cls.__module__.split(".")[0] in _SKIP_OBJ_MODULES:
+            return None
+        if cls.__module__ != "builtins" and not _default_reduce(cls):
+            return None
+    w = _BoundedWriter(MAX_OBJ_BYTES)
+    _IN_PICKLE = True
+    try:
+        pickle.Pickler(w, protocol=5).dump(list(args))
+    except BaseException:  # noqa: BLE001 - unpicklable, too large, RecursionError, failing __reduce__
+        return None
+    finally:
+        _IN_PICKLE = False
+    return b"".join(w.buf)
 
 
 def _static_lookup(cls: type, name: str):
@@ -147,6 +204,8 @@ class Recorder:
         return st
 
     def _on_start(self, code, offset):
+        if _IN_PICKLE:  # application code run by pickling a sample: not observed
+            return None
         st = self.stats.get(code)
         if st is None:
             if code in self._skip:
@@ -187,11 +246,19 @@ class Recorder:
                 st.samples.append(copy.deepcopy(args))
             else:
                 st.unsampled += 1
+                if (st.obj_attempts < 3 * MAX_OBJ_SAMPLES and len(st.obj_samples) < MAX_OBJ_SAMPLES
+                        and not (code.co_name.startswith("__") and code.co_name.endswith("__"))):
+                    st.obj_attempts += 1
+                    blob = pickle_bounded(args)
+                    if blob is not None:
+                        st.obj_samples.append(blob)
         if st.calls >= self.max_calls:
             return sys.monitoring.DISABLE
         return None
 
     def _on_return(self, code, offset, retval):
+        if _IN_PICKLE:
+            return None
         st = self.stats.get(code)
         if st is None:
             return sys.monitoring.DISABLE

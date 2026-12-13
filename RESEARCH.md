@@ -524,6 +524,72 @@ and the runtime crate already exists. Add a safe-Cython backend for what Rust ca
 (methods, classes, callbacks, object state), selected by the same measurement-based rule. Revisit
 consolidation if maintaining two backends costs more than the ~20 % plain-data gap.
 
+### 4.10 The hybrid backend in RiT, on real applications
+
+The decision of §4.9 is implemented (`cython_backend.py`, `cython_candidates.py`,
+`cython_validator.py`, `cython_optimize.py`):
+
+- **Units.** Module-level functions of any argument type, and methods of module-level classes.
+  Eligibility is about purity, not types: reading any attribute of `self`/arguments, calling pure
+  methods (str, set, Counter, regex queries), lambdas, closures, same-class methods and module
+  helpers (bundled), allow-listed pure stdlib (`math`, `re`, `itertools`, `collections`...).
+  Rejected: writes to `self`/arguments/globals, calls of methods on objects held by `self`
+  (unknown effects), `self` escaping, I/O, `global`, generators. A helper may mutate a parameter
+  only if every call site passes a fresh local (checked transitively). Methods whose observed
+  receivers are always subclasses are rejected (see limits).
+- **Selection.** Plain-data functions get a `cython` strategy that competes with Rust literal and
+  optimized (fastest validated wins). Methods, object-taking functions and plain functions outside
+  the Rust subset go to Cython only. Inner units already covered by a selected outer unit are
+  skipped (call-count weighted, ≥ 99 % of calls from inside).
+- **Inputs.** The profiler now pickles arguments of non-plain calls (≤ 12 per function, ≤ 2 MiB
+  each; arrays/tensors skipped; no custom-pickling top-level objects; dunder methods skipped). The
+  first version segfaulted: pickling ran an application `__reduce__`, the recorder observed that
+  call and pickled again, recursively. The recorder now ignores calls made while it pickles.
+- **Synthesis and build.** The model writes `rit_impl` under the safe policy (scanner + forced
+  bounds/wraparound/overflow/initialisation checks). RiT appends a fixed dispatcher with the Rust
+  dispatcher's interface: exact-type guards (for methods `type(self) is Class`, so subclass
+  overrides keep the original), any exception = fallback to the original, shadow re-runs,
+  deoptimisation on mismatch.
+- **Validation** of object units runs in the sandbox against the real original: recorded inputs,
+  edge values and Hypothesis on the plain-typed arguments (object arguments, `self` included, are
+  taken from recorded inputs), strict equality, and purity (pickled arguments identical before and
+  after, for original and candidate). Int arguments are kept within 8× the observed magnitude:
+  an n-gram order of 2**63 made the *original* exhaust the 4 GiB limit.
+- **Install.** Methods are installed by an AST-inserted `install_method(Class, name, keys)` after
+  the class (identity = hash of the whole class plus module helpers).
+
+**Stemmed ROUGE** (`rouge_lead3.py --stemmer`, 11,490 CNN/DM articles), one `rit optimize` with
+default settings, 186 s, $0.54:
+
+| unit | kind | Rust literal | Rust optimized | Cython | installed |
+|---|---|---|---|---|---|
+| `_lcs_table` | function | 10.1× | 8.9× | 9.3× (2nd attempt) | Rust |
+| `lcs_ind` | function | 14.2× | 12.6× | 15.4× | Cython |
+| `PorterStemmer.stem` (whole stemmer class) | method | — | — | 11.5× | Cython |
+
+End to end: **20.5 s → 7.2 s (2.8×)**, scores identical, 100 % of the 1.87 M `stem` calls native,
+no fallbacks. Rust alone (no stemmer) gave 2.5× on the unstemmed variant; the stemmer alone gave
+1.73× (§4.9); together they compose.
+
+**MT metrics** (`mt_eval.py`: sacrebleu chrF++, NLTK corpus BLEU, NLTK word edit distance, 3,000
+articles). None of the hot functions was Rust-eligible (`set`, `Counter` returns, methods):
+
+| unit | library | Cython |
+|---|---|---|
+| `edit_distance` (+ helpers mutating a fresh matrix) | NLTK | 61.7× |
+| `extract_word_ngrams` | sacrebleu | 1.7× |
+| `extract_all_char_ngrams` | sacrebleu | 1.5× (Counter construction dominates) |
+
+User CPU **3.73 s → 2.32 s (1.6×)**, output identical, $0.22.
+
+**Limits seen.** (1) The exact-class guard excludes methods always called on subclasses: datatrove
+filters, spaCy `Language`, sacrebleu `Metric` (chrF's corpus statistics). Serving the observed
+subclass when it overrides none of the unit's methods would lift this. (2) Helpers from other
+modules are not bundled (sacrebleu `CHRF._compute_segment_statistics` calls
+`helpers.extract_all_char_ngrams`; NLTK BLEU uses the `ngrams` generator). (3) Object units are
+validated on ≤ 12 recorded inputs plus ~400 generated ones, much less than §4.8's 430k; runtime
+shadow checks (1,631 in one stemmed ROUGE run) add evidence after installation.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |

@@ -115,7 +115,8 @@ def rebuild_index() -> dict:
             newest[ident] = m  # superseded builds (older RiT/rustc/runtime) are not loaded
     for m in newest.values():
         e = {k: m[k] for k in ("key", "qualname", "file", "module", "modname", "so", "so_sha256", "source_hash",
-                               "deps", "deps_hash", "constants", "signature", "call_share", "speedup") if k in m}
+                               "deps", "deps_hash", "constants", "signature", "call_share", "speedup", "kind", "backend")
+             if k in m}
         e["per_call_python_us"] = (m.get("bench") or {}).get("per_call_python_us")
         idx["files"].setdefault(os.path.realpath(m["file"]), []).append(e)
         if m.get("module") and m["module"] != "__main__":
