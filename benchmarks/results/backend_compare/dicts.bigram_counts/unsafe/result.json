@@ -1,0 +1,31 @@
+{
+ "fid": "dicts.bigram_counts",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 15.761481958994409,
+   "cost_usd": 0.042948,
+   "build_s": 0.8202806249901187,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 47,
+     "skipped_timeout": 0,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 2.124345667019952
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_dicts_bigram_counts_1.pyx",
+ "cost_usd": 0.042948,
+ "synth_s": 15.761481958994409
+}

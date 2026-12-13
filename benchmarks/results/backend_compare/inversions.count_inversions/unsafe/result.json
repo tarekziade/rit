@@ -1,0 +1,31 @@
+{
+ "fid": "inversions.count_inversions",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 9.133062583015999,
+   "cost_usd": 0.03338,
+   "build_s": 1.1175797919859178,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 64,
+     "skipped_timeout": 0,
+     "native_fallback": 6,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 1.5997915829939302
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_inversions_count_inversions_1.pyx",
+ "cost_usd": 0.03338,
+ "synth_s": 9.133062583015999
+}

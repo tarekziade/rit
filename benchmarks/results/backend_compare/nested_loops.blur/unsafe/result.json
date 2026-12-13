@@ -1,0 +1,52 @@
+{
+ "fid": "nested_loops.blur",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 3,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 21.25784016700345,
+   "cost_usd": 0.06344,
+   "stage": "scan",
+   "problem": "Scanner rejected the file: cdef extern: `cdef extern`"
+  },
+  {
+   "attempt": 2,
+   "synth_s": 15.885387999995146,
+   "cost_usd": 0.061647999999999994,
+   "build_s": 0.8719587500090711,
+   "validate": {
+    "ok": false,
+    "error": "child crashed (exit -11): ",
+    "counts": null,
+    "failures": null,
+    "seconds": null
+   },
+   "stage": "validate"
+  },
+  {
+   "attempt": 3,
+   "synth_s": 20.643220250000013,
+   "cost_usd": 0.06722,
+   "build_s": 0.7558790410112124,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 239,
+     "skipped_timeout": 0,
+     "native_fallback": 94,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 2.160699375002878
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_nested_loops_blur_3.pyx",
+ "cost_usd": 0.19230799999999998,
+ "synth_s": 57.78644841699861
+}

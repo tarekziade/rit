@@ -1,0 +1,31 @@
+{
+ "fid": "strings.word_lengths",
+ "policy": "safe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 14.847078749997308,
+   "cost_usd": 0.048012,
+   "build_s": 0.5894184169883374,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 528,
+     "skipped_timeout": 0,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 0.6395994999911636
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_safe_strings_word_lengths_1.pyx",
+ "cost_usd": 0.048012,
+ "synth_s": 14.847078749997308
+}

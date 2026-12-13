@@ -1,0 +1,31 @@
+{
+ "fid": "lists.histogram",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 26.307955708994996,
+   "cost_usd": 0.068484,
+   "build_s": 1.0360268329968676,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 93,
+     "skipped_timeout": 0,
+     "native_fallback": 28,
+     "panics": 0,
+     "exceptions_matched": 6
+    },
+    "failures": [],
+    "seconds": 32.799497374973726
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_lists_histogram_1.pyx",
+ "cost_usd": 0.068484,
+ "synth_s": 26.307955708994996
+}

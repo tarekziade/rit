@@ -1,0 +1,38 @@
+{
+ "fid": "lists.histogram",
+ "policy": "safe",
+ "ok": true,
+ "attempts": 2,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 19.88780370799941,
+   "cost_usd": 0.0557,
+   "stage": "scan",
+   "problem": "Scanner rejected the file: cimport outside libc.math: `from cpython`"
+  },
+  {
+   "attempt": 2,
+   "synth_s": 18.18016470799921,
+   "cost_usd": 0.053588000000000004,
+   "build_s": 1.8207566660130396,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 93,
+     "skipped_timeout": 0,
+     "native_fallback": 38,
+     "panics": 0,
+     "exceptions_matched": 2
+    },
+    "failures": [],
+    "seconds": 33.24675004099845
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_safe_lists_histogram_2.pyx",
+ "cost_usd": 0.109288,
+ "synth_s": 38.06796841599862
+}

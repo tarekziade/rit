@@ -1,0 +1,38 @@
+{
+ "fid": "dicts.bigram_counts",
+ "policy": "safe",
+ "ok": true,
+ "attempts": 2,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 17.885764125006972,
+   "cost_usd": 0.051712,
+   "stage": "scan",
+   "problem": "Scanner rejected the file: pointer type: `cdef object arr = array.array('q', [0]) *`"
+  },
+  {
+   "attempt": 2,
+   "synth_s": 9.649884749989724,
+   "cost_usd": 0.04158,
+   "build_s": 1.8240878749929834,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 47,
+     "skipped_timeout": 0,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 1.7831998750043567
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_safe_dicts_bigram_counts_2.pyx",
+ "cost_usd": 0.093292,
+ "synth_s": 27.535648874996696
+}

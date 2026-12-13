@@ -1,0 +1,31 @@
+{
+ "fid": "lists.run_length",
+ "policy": "safe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 7.899973499996122,
+   "cost_usd": 0.029564,
+   "build_s": 0.6368245419871528,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 47,
+     "skipped_timeout": 0,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 1.6196542090037838
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_safe_lists_run_length_1.pyx",
+ "cost_usd": 0.029564,
+ "synth_s": 7.899973499996122
+}

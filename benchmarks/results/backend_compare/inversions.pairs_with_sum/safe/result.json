@@ -1,0 +1,38 @@
+{
+ "fid": "inversions.pairs_with_sum",
+ "policy": "safe",
+ "ok": true,
+ "attempts": 2,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 9.733841917011887,
+   "cost_usd": 0.036492,
+   "stage": "scan",
+   "problem": "Scanner rejected the file: cimport outside libc.math: `from cpython`"
+  },
+  {
+   "attempt": 2,
+   "synth_s": 9.849145374988439,
+   "cost_usd": 0.04028,
+   "build_s": 1.5177432920027059,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 85,
+     "skipped_timeout": 0,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 2.822682291996898
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_safe_inversions_pairs_with_sum_2.pyx",
+ "cost_usd": 0.076772,
+ "synth_s": 19.582987292000325
+}

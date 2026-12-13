@@ -1,0 +1,31 @@
+{
+ "fid": "dicts.cooccurrence",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 27.266436750011053,
+   "cost_usd": 0.073652,
+   "build_s": 0.8059102910046931,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 59,
+     "skipped_timeout": 6,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 22.145279332995415
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_dicts_cooccurrence_1.pyx",
+ "cost_usd": 0.073652,
+ "synth_s": 27.266436750011053
+}

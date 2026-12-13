@@ -1,0 +1,31 @@
+{
+ "fid": "lists.moving_average",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 18.80982441699598,
+   "cost_usd": 0.051152,
+   "build_s": 0.6350549170165323,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 65,
+     "skipped_timeout": 0,
+     "native_fallback": 21,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 15.973813457996584
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_lists_moving_average_1.pyx",
+ "cost_usd": 0.051152,
+ "synth_s": 18.80982441699598
+}

@@ -1,0 +1,31 @@
+{
+ "fid": "primes.count_primes",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 17.060507250018418,
+   "cost_usd": 0.05473600000000001,
+   "build_s": 1.0765310419956222,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 56,
+     "skipped_timeout": 7,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 29.64798774998053
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_primes_count_primes_1.pyx",
+ "cost_usd": 0.05473600000000001,
+ "synth_s": 17.060507250018418
+}

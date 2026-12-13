@@ -1,0 +1,38 @@
+{
+ "fid": "inversions.count_inversions",
+ "policy": "safe",
+ "ok": true,
+ "attempts": 2,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 8.653557083016494,
+   "cost_usd": 0.035596,
+   "stage": "scan",
+   "problem": "Scanner rejected the file: cimport outside libc.math: `from cpython`"
+  },
+  {
+   "attempt": 2,
+   "synth_s": 9.756485707999673,
+   "cost_usd": 0.037112000000000006,
+   "build_s": 1.4848077500064392,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 65,
+     "skipped_timeout": 0,
+     "native_fallback": 6,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 1.260669749986846
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_safe_inversions_count_inversions_2.pyx",
+ "cost_usd": 0.07270800000000001,
+ "synth_s": 18.410042791016167
+}

@@ -1,0 +1,31 @@
+{
+ "fid": "strings.caesar",
+ "policy": "safe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 15.46602104199701,
+   "cost_usd": 0.0443,
+   "build_s": 1.3348555830016267,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 546,
+     "skipped_timeout": 0,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 0.6408792919828556
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_safe_strings_caesar_1.pyx",
+ "cost_usd": 0.0443,
+ "synth_s": 15.46602104199701
+}

@@ -1,0 +1,31 @@
+{
+ "fid": "import_utils.fetch__all__",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 11.878718874999322,
+   "cost_usd": 0.040448,
+   "build_s": 0.6575555830204394,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 528,
+     "skipped_timeout": 0,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 0.8950947919802275
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_import_utils_fetch__all___1.pyx",
+ "cost_usd": 0.040448,
+ "synth_s": 11.878718874999322
+}

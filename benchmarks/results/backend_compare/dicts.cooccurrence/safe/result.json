@@ -1,0 +1,38 @@
+{
+ "fid": "dicts.cooccurrence",
+ "policy": "safe",
+ "ok": true,
+ "attempts": 2,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 18.167991374997655,
+   "cost_usd": 0.055476,
+   "stage": "scan",
+   "problem": "Scanner rejected the file: cimport outside libc.math: `from cpython`"
+  },
+  {
+   "attempt": 2,
+   "synth_s": 20.875193374988157,
+   "cost_usd": 0.06354,
+   "build_s": 1.9306139170075767,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 59,
+     "skipped_timeout": 6,
+     "native_fallback": 0,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 22.150520583003527
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_safe_dicts_cooccurrence_2.pyx",
+ "cost_usd": 0.119016,
+ "synth_s": 39.04318474998581
+}

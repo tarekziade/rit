@@ -1,0 +1,31 @@
+{
+ "fid": "nested_loops.matmul",
+ "policy": "unsafe",
+ "ok": true,
+ "attempts": 1,
+ "history": [
+  {
+   "attempt": 1,
+   "synth_s": 26.18131824999,
+   "cost_usd": 0.06662,
+   "build_s": 1.0779904169903602,
+   "validate": {
+    "ok": true,
+    "error": null,
+    "counts": {
+     "checked": 53,
+     "skipped_timeout": 0,
+     "native_fallback": 34,
+     "panics": 0,
+     "exceptions_matched": 0
+    },
+    "failures": [],
+    "seconds": 1.5927766670065466
+   },
+   "stage": "ok"
+  }
+ ],
+ "pyx": "cy_unsafe_nested_loops_matmul_1.pyx",
+ "cost_usd": 0.06662,
+ "synth_s": 26.18131824999
+}
