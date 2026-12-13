@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import sys
+import types
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +39,57 @@ class CodeStats:
     samples: list = field(default_factory=list)
     large: int = 0      # number of samples above the regular size cap
     unsampled: int = 0  # calls whose inputs were not plain data / too large
+    # Methods only (first parameter named ``self``): exact receiver types, and how
+    # each attribute name used by the code resolves on the receiver. Used by the
+    # method what-if analysis (methods.py); not needed to optimise functions.
+    self_types: Counter | None = None
+    self_attrs: dict | None = None   # name -> Counter of kinds (a type, "class:<type>", "method", ...)
+
+
+_MISSING = object()
+
+
+def _static_lookup(cls: type, name: str):
+    for k in cls.__mro__:
+        d = k.__dict__
+        if name in d:
+            return d[name]
+    return _MISSING
+
+
+def attr_kind(obj, name: str) -> str | None:
+    """How ``obj.name`` resolves, without running any attribute code.
+
+    Returns a plain-data type (instance attribute), ``class:<type>`` (plain value
+    found on the class), ``method``, ``descriptor`` (property, staticmethod, slots,
+    any object with ``__get__``), ``dynamic`` (custom ``__getattribute__``), or
+    None when the name is not an attribute of ``obj`` at all.
+    """
+    cls = type(obj)
+    if cls.__getattribute__ is not object.__getattribute__:
+        return "dynamic"
+    v = _static_lookup(cls, name)
+    if v is not _MISSING and (hasattr(type(v), "__set__") or hasattr(type(v), "__delete__")):
+        return "descriptor"  # data descriptors win over the instance dict
+    d = getattr(obj, "__dict__", None)
+    if isinstance(d, dict) and name in d:
+        return type_of(d[name])
+    if v is _MISSING:
+        return None
+    if isinstance(v, types.FunctionType):
+        return "method"
+    if hasattr(type(v), "__get__"):
+        return "descriptor"
+    return "class:" + type_of(v)
+
+
+def _record_self(st: CodeStats, code, obj) -> None:
+    cls = type(obj)
+    st.self_types[f"{cls.__module__}.{cls.__qualname__}"] += 1
+    for name in code.co_names:  # every attribute/global name the code uses
+        kind = attr_kind(obj, name)
+        if kind is not None:
+            st.self_attrs.setdefault(name, Counter())[kind] += 1
 
 
 class Recorder:
@@ -89,7 +141,10 @@ class Recorder:
             return None
         n = code.co_argcount + code.co_kwonlyargcount
         has_var = bool(code.co_flags & 0x0C)
-        return CodeStats(argnames=tuple(code.co_varnames[:n]), has_varargs=has_var)
+        st = CodeStats(argnames=tuple(code.co_varnames[:n]), has_varargs=has_var)
+        if n and code.co_varnames[0] == "self" and "." in code.co_qualname:
+            st.self_types, st.self_attrs = Counter(), {}
+        return st
 
     def _on_start(self, code, offset):
         st = self.stats.get(code)
@@ -109,6 +164,11 @@ class Recorder:
         except Exception:
             return sys.monitoring.DISABLE
         st.signatures[tuple(type_of(a) for a in args)] += 1
+        if st.self_attrs is not None and args:
+            try:
+                _record_self(st, code, args[0])
+            except Exception:
+                st.self_attrs = st.self_types = None
         if len(st.samples) < self.max_samples:
             total = 0
             ok = True

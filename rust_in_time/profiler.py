@@ -92,6 +92,9 @@ class Profile:
                 row["return_types"] = dict(cs.return_types.most_common(8))
                 row["observed_calls"] = cs.calls
                 row["unsampled_calls"] = cs.unsampled
+                if cs.self_attrs is not None:
+                    row["self_types"] = dict(cs.self_types.most_common(4))
+                    row["self_attrs"] = {k: dict(v.most_common(4)) for k, v in cs.self_attrs.items()}
                 if cs.samples:
                     try:
                         samples[fid] = [encode(s) for s in cs.samples]

@@ -338,6 +338,42 @@ call, cost-bounded shadowing does sample them, unlike the single-call hotspots o
 break-even comes after **15 runs**. With stemming on, the remaining time is dominated by NLTK's
 Porter stemmer (class methods, ineligible), which is the next limit of the function model.
 
+### 4.7 Would method support help? A what-if over four profiles (`rust_in_time/methods.py`)
+
+Every negative result so far ended with "the hot code is a method". Before building method
+support, we measured what it would unlock. "Tier 1" = methods that only *read* plain-data state
+from `self`: such a method is a pure function of `(self.a, self.b, ..., args)`, so RiT's model
+(exact-type guards, fallback, shadowing) would carry over unchanged, with one extra guard on
+`type(self)`. The recorder now notes how every attribute a method uses resolves on its receiver
+(instance data and its type, class constant, method, descriptor, dynamic), without running
+attribute code. `rit report` lifts each hot method into a function and runs the regular
+eligibility checker on it, classifying rejections. The runtime does not implement tier 1.
+
+| target | hot-method share of Python self time | tier-1 eligible | dominant blocker |
+|---|---|---|---|
+| datatrove FineWeb stage 1 (2,000 CC pages) | 50 % | 0.3 % (`Counter.__missing__`) | non-plain state, 38.8 %: `Language.make_doc` calls spaCy's Cython tokenizer |
+| ROUGE, `use_stemmer=False` | 5 % | 0.9 % (`Counter.__missing__`) | `RougeScorer.score` reads `self._tokenizer` |
+| ROUGE, `use_stemmer=True` | 60 % | 0.3 % (`Counter.__missing__`) | non-plain state, 57.1 %: NLTK `PorterStemmer` |
+| mlinter on transformers | 7 % | 0 | `ast.NodeVisitor` passes `self` along |
+| SmolLM2 `generate` | 23 % | 0 | `*args/**kwargs`, tensors, decorated `forward` |
+
+`Counter.__missing__` qualifies but saves nothing (3M calls of nanoseconds each). Writes to
+`self` (tier 2) would add at most 3.4 %. **The method form is not the limit; the state is.** Hot
+methods hold objects (tokenizers, models, stemmers, tensors), and lifting them changes nothing.
+The Porter stemmer, named in §10 as the next target, is the closest miss. Its first blocker is
+`self.vowels`, a `frozenset`, which is outside the type model. Behind it,
+`_apply_rule_list` (7.1 s) and the `_step*` methods iterate rule tables whose conditions are
+lambdas, i.e. calls back into Python. With set support, only the per-character helpers
+(`_is_consonant`, `_measure`) would qualify, and they are too cheap per call to win. Decision:
+do not build tier-1 method support; keep the what-if in the report as a diagnostic
+(`RIT_METHOD_WHATIF=0` disables it).
+
+The datatrove port (`benchmarks/datatrove/fineweb_local.py`) runs `examples/fineweb.py`'s stage 1
+unmodified except for a single in-process executor, local paths and the `fork` start method.
+Plain Python: 55 s, of which Trafilatura 69 % (in a child process, out of reach), the Gopher
+repetition filter 24 %, mostly spaCy word splitting. Its module-level n-gram helpers are eligible
+but total ~1.6 s (~3 %), and the cost model correctly calls them below threshold.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
@@ -464,10 +500,11 @@ natives is what we have not found elsewhere.
 
 ## 10. Recommended next experiments (by expected information gain)
 
-1. ~~A workload where Python overhead is eligible~~ **done** (§4.6: ROUGE, 2.48×). Next in
-   that direction: **methods of simple classes** (the NLTK Porter stemmer is now the
-   bottleneck of stemmed ROUGE), which needs guards on `self`'s type and attribute layout;
-   and other metric code (BLEU in `sacrebleu`, exact-match/F1 in SQuAD-style evaluation, WER).
+1. ~~A workload where Python overhead is eligible~~ **done** (§4.6: ROUGE, 2.48×).
+   ~~Methods of simple classes~~ **measured, not worth building** (§4.7: the blocker is object
+   state and callbacks, not the method form). Next in that direction: an **optimized-Python
+   strategy** (algorithm and data-structure changes kept in Python, no type restrictions), and
+   other metric code (BLEU in `sacrebleu`, exact-match/F1 in SQuAD-style evaluation, WER).
 2. **Asynchronous shadow execution** for expensive natives, measuring detection latency of
    planted bugs vs overhead.
 3. **Sampling profiler** for the first run; target ≤ 1.2× profiling overhead.

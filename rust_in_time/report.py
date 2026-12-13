@@ -46,6 +46,13 @@ def report(pd: Path) -> str:
         name = f"{row.get('qualname', row['name'])} ({_short(row['file'], 30)}:{row['line']})"
         out.append(f"  {row['tottime']:8.3f} {row['cumtime']:8.3f} {row['ncalls']:>9}  {name[:40]:40s} {verdict[:110]}")
     out.append("")
+    if os.environ.get("RIT_METHOD_WHATIF", "1") != "0":
+        from .methods import method_whatif, summarize
+
+        verdicts = method_whatif(prof, s)
+        if verdicts:
+            out.extend(summarize(verdicts, prof))
+            out.append("")
     files = {f["file"] for f in prof["functions"]}
     entries = [m for m in cache.all_entries() if m.get("file") in files]
     out.append(f"Cache entries for this target: {len(entries)}")

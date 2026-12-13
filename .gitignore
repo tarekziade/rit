@@ -8,3 +8,5 @@ benchmarks/results/raw/
 .pytest_cache/
 *.so
 .DS_Store
+benchmarks/datatrove/data/
+benchmarks/datatrove/out/
