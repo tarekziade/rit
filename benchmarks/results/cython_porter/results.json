@@ -1,0 +1,67 @@
+{
+  "nltk": "3.10.4",
+  "cython": "3.3.2",
+  "stem_calls": 1870344,
+  "distinct_words": 43243,
+  "validation": {
+    "inputs": 429756,
+    "modes": 3,
+    "lowercase_settings": 2,
+    "mismatches": {
+      "porter_cy": 0,
+      "porter_myc": 0,
+      "porter_llm": 0
+    }
+  },
+  "stem_seconds_min_of_5": {
+    "python": 6.096268416993553,
+    "python+memo": 0.20166641601826996,
+    "porter_cy": 5.048498709016712,
+    "porter_myc": 6.458266792003997,
+    "porter_llm": 0.13914374998421408
+  },
+  "e2e_walls": {
+    "python": [
+      16.12,
+      15.473,
+      15.394
+    ],
+    "python+memo": [
+      9.251,
+      9.558,
+      9.28
+    ],
+    "porter_cy": [
+      14.115,
+      14.569,
+      14.11
+    ],
+    "porter_myc": [
+      15.709,
+      15.598,
+      16.187
+    ],
+    "porter_llm": [
+      9.473,
+      9.211,
+      9.322
+    ]
+  },
+  "e2e_median": {
+    "python": 15.473,
+    "python+memo": 9.28,
+    "porter_cy": 14.115,
+    "porter_myc": 15.709,
+    "porter_llm": 9.322
+  },
+  "e2e_scores": "n=11490 stemmer=True\nrouge1    F1 = 39.9596\nrouge2    F1 = 17.4492\nrougeL    F1 = 24.9576\nrougeLsum F1 = 36.2418",
+  "synthesis": {
+    "seconds": 205.46522066698526,
+    "cost_usd": 0.563848,
+    "model": "claude-opus-5-5"
+  },
+  "notes": {
+    "porter_myc": "one-line patch needed: mypyc crashes on import with mode=NLTK_EXTENSIONS class-body default",
+    "python+memo": "reference only (lru_cache on stem), not compilation"
+  }
+}

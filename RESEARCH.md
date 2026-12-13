@@ -374,6 +374,69 @@ Plain Python: 55 s, of which Trafilatura 69 % (in a child process, out of reach)
 repetition filter 24 %, mostly spaCy word splitting. Its module-level n-gram helpers are eligible
 but total ~1.6 s (~3 %), and the cost model correctly calls them below threshold.
 
+### 4.8 A CPython-native backend? Typed Cython for the Porter stemmer (`results/cython_porter/`)
+
+§4.7 showed that the blocker is object state, not the method form. Rust/PyO3 converts arguments
+into Rust values, so it cannot touch objects at all. Code generated against the CPython C API
+can: it reads attributes, calls methods and lambdas, and walks objects in place. We asked whether
+that is worth a backend, using the closest miss of §4.7, NLTK 3.10.4's `PorterStemmer` (57 % of
+stemmed ROUGE's Python time: methods, a `frozenset`, rule tables of lambdas). Raw C written by
+the model would put reference counting and error paths in its hands, so the target was
+**Cython**: the compiler emits the C-API code, and the model writes types and structure.
+
+**Workload**: the exact `stem()` call stream of stemmed ROUGE on the CNN/DailyMail test split,
+recorded from a real run: 1,870,344 calls over 43,243 distinct words. Variants:
+
+* `python`: NLTK as shipped;
+* `cython (unmodified)`: `cythonize -3` on the unmodified `porter.py`, no LLM;
+* `mypyc (unmodified)`: mypyc compiles the unmodified file but **crashes on import**: the
+  `mode=NLTK_EXTENSIONS` default refers to a class attribute from the class body. A one-line
+  patch (`mode="NLTK_EXTENSIONS"`) was needed;
+* `typed Cython (Claude)`: one shot through RiT's `claude` provider (tools disabled, empty
+  working directory): "port to Cython 3, identical results for every str in every mode, no
+  caching across calls, no nltk imports, no I/O or extern blocks". 205 s, $0.56, 514 lines.
+  The answer unrolls every rule into C helpers over a 64-entry `Py_UCS4` stack buffer
+  (`PyMem_Malloc` for longer words, freed in `finally`) and builds the result as
+  `original[:p] + ascii_tail`;
+* `python+memo`: `lru_cache` on `stem`, as a reference for what caching alone gives (not
+  compilation).
+
+**Validation**: every compiled variant against the original on 429,756 inputs (the 43,243
+workload words, their upper-case and capitalised forms, 300k random strings weighted towards
+vowels and `y` with lengths up to 100 to exercise the heap path, plus Unicode and other edge
+cases), in all 3 modes, with `to_lowercase` True and False: **0 mismatches** for all three. The
+typed Cython was correct on the first attempt.
+
+| variant | stemming only (min of 5) | per call | stemmed ROUGE end to end (median of 3, interleaved) |
+|---|---|---|---|
+| python | 6.096 s | 3,259 ns | 15.47 s |
+| cython (unmodified) | 5.048 s (1.2×) | 2,699 ns | 14.12 s (1.10×) |
+| mypyc (unmodified + 1-line patch) | 6.458 s (**0.9×**) | 3,453 ns | 15.71 s (0.98×) |
+| **typed Cython (Claude)** | **0.139 s (43.8×)** | **74 ns** | **9.32 s (1.66×)** |
+| python+memo (reference) | 0.202 s (30.2×) | 108 ns | 9.28 s (1.67×) |
+
+ROUGE scores were identical in every configuration. Findings:
+
+* **Compiling the Python gives nothing here; the specialisation does.** Unmodified Cython and
+  mypyc stay within ±20 % of CPython 3.13 on this object- and string-heavy code. The 43.8× comes
+  from what the model changed: lambdas and rule lists replaced by direct code, characters handled
+  as `Py_UCS4` in a C buffer, one string allocation per call.
+* **It reaches code that the Rust backend cannot.** This is a class with object state and
+  callbacks, the case §4.7 ruled out for method support. End to end, the stemmer's ~6.1 s
+  disappears. The remaining 9.3 s is mostly the LCS functions that the Rust path already
+  accelerates (§4.6), so the two backends compose. A combined run was not measured.
+* **Economics**: 205 s of synthesis plus a ~10 s build against ~6.1 s saved per run, so
+  break-even after ~35 runs.
+* **Safety cost.** Cython took reference counting out of the model's hands, but the fast code is
+  essentially C: raw `Py_UCS4*` pointers under `boundscheck=False`. Cython never bounds-checks
+  pointer indexing, so memory safety rested on review (bounds traced by hand) and on testing,
+  not on the language. A Rust panic becomes a fallback; an out-of-bounds write here corrupts the
+  process. A production backend would need a policy, for example typed memoryviews (checked)
+  instead of raw pointers, `PyMem_*` forbidden, and the cost of those checks measured.
+* **Runtime model.** The answer is a `cdef class` that replaces the whole class, so instances are
+  native objects. That fits RiT only because the state is read-only (`mode`, a fixed table).
+  Per-call fallback to the Python class is not possible once instances are native.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |

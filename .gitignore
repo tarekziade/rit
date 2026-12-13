@@ -10,3 +10,4 @@ benchmarks/results/raw/
 .DS_Store
 benchmarks/datatrove/data/
 benchmarks/datatrove/out/
+benchmarks/cython_porter/build/
