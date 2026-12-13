@@ -437,6 +437,74 @@ ROUGE scores were identical in every configuration. Findings:
   native objects. That fits RiT only because the state is read-only (`mode`, a fixed table).
   Per-call fallback to the Python class is not possible once instances are native.
 
+### 4.9 Rust vs Cython as the backend, on the 13 functions of §4.2 (`results/backend_compare.json`)
+
+Question: could Cython replace Rust entirely, or should RiT be hybrid? Cython covers objects
+(§4.8) but the Porter result used raw pointers. The open number was the cost of a **memory-safe
+Cython subset** on plain-data code. `benchmarks/backend_compare/compare.py` compares, on inputs
+recorded by fresh profiles of the same programs:
+
+* **rust-literal / rust-optimized**: the archived validated `generated.rs`, rebuilt with RiT's
+  compiler (no new synthesis). They reproduce §4.2: 16.3× / 56.8× geomean (56.3× before);
+* **cython-unsafe**: Claude, the same OPTIMIZED brief, any Cython feature;
+* **cython-safe**: the same brief under a scanner-enforced subset: no pointers, address-of,
+  pointer casts or manual memory; no cimport outside `libc.math`; no `noexcept`/`nogil`; no
+  directive disabling checks. The build forces `boundscheck`, `wraparound`, `overflowcheck`,
+  `initializedcheck` on and `cdivision` off. Out-of-range indexing and C integer overflow raise
+  `IndexError`/`OverflowError`, which the wrapper treats as "fall back to Python". Candidates are
+  pure, so re-running the original is always correct. This plays the role Rust panics play.
+
+Each Cython candidate went through a sandboxed build and sandboxed validation with RiT's
+validator stages (recorded replay, edge cases, Hypothesis, and an N-version oracle against the
+literal Rust at larger sizes), with up to 2 repairs (RiT's Rust budget). Candidates that fell back
+on the recorded inputs were rejected, so timings compare native paths. Each variant was timed in
+its own sandboxed process against CPython in that same process.
+
+| function | rust-literal | rust-optimized | cython-unsafe | cython-safe |
+|---|---|---|---|---|
+| count_inversions | 362.7× | **3395.0×** | 1827.4× | 1823.8× |
+| moving_average | 5.0× | 4.5× | **5.4×** | 4.9× |
+| count_primes | 51.0× | **3697.8×** | 3410.2× | 892.0× |
+| pairs_with_sum | 76.9× | **9636.7×** | 8679.3× | 9416.5× |
+| run_length | 3.0× | 3.1× | **4.6×** | 4.5× |
+| histogram | 23.6× | 24.2× | **41.0×** | 34.7× |
+| matmul | 25.0× | **118.7×** | 111.0× | 54.0× |
+| cooccurrence | 14.5× | **61.0×** | 55.9× | 52.8× |
+| word_lengths | 19.1× | **43.7×** | 37.5× | 31.7× |
+| blur | 5.7× | **6.3×** | 6.0× | 5.1× |
+| caesar | 60.0× | 171.8× | **177.6×** | 106.4× |
+| fetch__all__ | 1.8× | 1.7× | **101.3×** | 1.3× |
+| bigram_counts | 2.7× | 2.7× | 1.9× | **6.0×** |
+| **geomean (13)** | 16.3× | 56.8× | **75.6×** | 46.3× |
+| **geomean without fetch__all__ (12)** | 19.6× | **76.2×** | 73.8× | 62.3× |
+
+* **Performance is not the obstacle to a Cython-only backend.** Without the outlier, unsafe Cython
+  reaches 0.96 of the best Rust per function (geomean) and safe Cython 0.81. Safe Cython is within
+  1.5× of the best Rust on 8 of 12 functions. The gaps are tight array loops where the checks cost:
+  `count_primes` (sieve, 4.1×), `matmul` (2.2×), `count_inversions` (1.9×), `caesar` (1.6×). The
+  safety tax, safe over unsafe, is 0.84 overall.
+* **`fetch__all__` is an algorithm effect, not a language effect.** The unsafe candidate locates
+  the last `__all__` at a line start with `rfind`, reproducing `splitlines()`'s line-break set,
+  and splits only the tail. No Rust strategy found this. With one sample per variant, algorithm
+  choice dominates single functions (also `bigram_counts`: safe 6.0× vs unsafe 1.9×).
+* **First observed memory-safety failure.** `blur`'s second unsafe attempt **segfaulted** (exit
+  −11) during validation. The sandbox contained it and the third attempt passed. Inside an
+  application process this is a crash, where a Rust panic would have been a fallback.
+* **Attempts.** No candidate failed differential validation on a logic error. Unsafe: 12 of 13 on
+  the first attempt (blur: a `cdef extern` rejected by the scanner, then the segfault). Safe: 8 of
+  13 on the first attempt. All 5 retries were scanner rejections: 4 `cpython` cimports and one
+  scanner false positive (`array.array('q', [0]) * n` read as a pointer type). Cost: $1.60 for 26
+  candidates.
+* **Caveats.** One LLM sample per variant. Cython is called through a Python-level `try/except`
+  fallback wrapper, while Rust's dispatch is native; this slightly favours Rust on tiny calls. The
+  safe policy relies on the scanner and on Cython's checks being complete (`noexcept` is banned
+  because it would swallow the check exceptions).
+
+Decision so far: hybrid is fastest (Rust for plain data, Cython where Rust cannot go). A
+Cython-only backend under the safe policy costs about 20 % on plain data and up to 4× on
+array-heavy loops, in exchange for one backend that also covers objects. Not yet measured: whether
+the object case (the Porter stemmer, §4.8, unsafe) keeps its gain under the safe policy.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
