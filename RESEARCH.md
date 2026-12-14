@@ -546,6 +546,15 @@ The decision of §4.9 is implemented (`cython_backend.py`, `cython_candidates.py
   `type(self) is Sub` guard, so further subclasses keep the original. At install, the live MRO
   must match the analysed one class by class (same order, source hash, helpers, constants), and
   the method must still resolve to the analysed definition; any difference keeps Python.
+- **Cross-module helpers and staticmethods.** A name bound by `from m import f` is resolved to
+  the module-level `def f` of `m` (from the profile's record of the bound function's code file,
+  or from the package layout for relative imports) and bundled like a local helper: checked with
+  its own module's constants and fresh-helper facts, shown to the model under a `# ---- module`
+  header, and keyed by each import binding plus each such module's helper hashes and constants.
+  At install every binding must still name the analysed function (or a RiT dispatcher wrapping
+  it, when that helper is itself served natively) and the helpers and constants must be
+  unchanged. `@staticmethod` methods called through `self` are checked without a receiver; a
+  staticmethod is not a unit on its own (it is served inside its callers).
 - **Selection.** Plain-data functions get a `cython` strategy that competes with Rust literal and
   optimized (fastest validated wins). Methods, object-taking functions and plain functions outside
   the Rust subset go to Cython only. Inner units already covered by a selected outer unit are
@@ -594,11 +603,11 @@ User CPU **3.73 s → 2.32 s (1.6×)**, output identical, $0.22.
 **Limits seen.** (1) The exact-class guard excluded methods always called on subclasses: datatrove
 filters, spaCy `Language`, sacrebleu `Metric` (chrF's corpus statistics). Subclass specialisation
 (above) lifts that restriction, but not by itself these units: `CHRF._extract_corpus_statistics`
-still fails on logging calls, `_cache_references` writing `self`, cross-module n-gram helpers and
-a `staticmethod`. Serving subclasses only when they override none of the unit's methods would have
+still fails on logging calls and `_cache_references` writing `self` (genuinely impure). With
+cross-module helpers and staticmethods, chrF's hot unit `CHRF._compute_segment_statistics`
+(1.35 s of the 1.86 s corpus statistics) and `CHRF._extract_reference_info` become eligible. Serving subclasses only when they override none of the unit's methods would have
 helped neither target: `CHRF` overrides exactly the hooks `Metric` calls. (2) Helpers from other
-modules are not bundled (sacrebleu `CHRF._compute_segment_statistics` calls
-`helpers.extract_all_char_ngrams`; NLTK BLEU uses the `ngrams` generator). (3) Object units are
+modules were not bundled (now they are, above); NLTK BLEU still uses the `ngrams` generator. (3) Object units are
 validated on ≤ 12 recorded inputs plus ~400 generated ones, much less than §4.8's 430k; runtime
 shadow checks (1,631 in one stemmed ROUGE run) add evidence after installation.
 

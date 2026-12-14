@@ -111,3 +111,36 @@ def test_subclass_specialisation(rit_home, tmp_path):
     assert "Scorer changed since optimisation" in out.stderr, out.stderr
     for m in es:
         cache.remove(m["key"])
+
+
+def test_cross_module_helper_and_staticmethod(rit_home, tmp_path):
+    """Overlap.score calls char_ngrams, imported from a sibling module, and a staticmethod."""
+    import shutil
+    shutil.copytree(REPO / "tests" / "data" / "cypkg", tmp_path / "cypkg")
+    (tmp_path / "cyngram.py").write_text((REPO / "tests" / "data" / "cyngram.py").read_text())
+    script = tmp_path / "cyngram.py"
+    rit("profile", str(script), env=ENV)
+    p = rit("optimize", str(script), "--provider", f"manual:{REPO / 'tests' / 'manual_cy'}",
+            "--strategies", "cython", "--only", "Overlap.score", env=ENV)
+    es = [m for m in cache.all_entries() if m["qualname"] == "Overlap.score"]
+    assert es and es[0]["status"] == "active", (p.stderr, es and es[0].get("reason"))
+    e = es[0]
+    assert [(b["alias"], b["target_module"]) for b in e["bindings"]] == [("char_ngrams", "cypkg.ngrams")]
+    assert e["external"][0]["deps"] == ["char_ngrams"] and e["external"][0]["constants"] == {"MIN_N": 1}
+    expected = python_out(script)
+    out = rit("run", str(script), env={"RIT_STATS": "1", "RIT_QUIET": ""})
+    assert out.stdout == expected
+    assert "Overlap.score" in out.stderr and " native" in out.stderr and "0 native" not in out.stderr, out.stderr
+
+    # A change to the bundled helper's module (not the module the unit is installed in) disables it.
+    ng = tmp_path / "cypkg" / "ngrams.py"
+    ng.write_text(ng.read_text().replace("max_n + 1", "max_n + 1 + 0"))
+    out = rit("run", str(script), env={"RIT_STATS": "1", "RIT_QUIET": ""})
+    assert out.stdout == expected
+    assert "helpers in cypkg.ngrams changed" in out.stderr, out.stderr
+    ng.write_text(ng.read_text().replace("max_n + 1 + 0", "max_n + 1").replace("MIN_N = 1", "MIN_N = 2"))
+    out = rit("run", str(script), env={"RIT_STATS": "1", "RIT_QUIET": ""})
+    assert out.stdout == python_out(script)
+    assert "constants of cypkg.ngrams changed (MIN_N)" in out.stderr, out.stderr
+    for m in es:
+        cache.remove(m["key"])

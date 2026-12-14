@@ -101,7 +101,9 @@ class CythonRequest:
         sig = "\n".join(f"  {p}: {t}" for p, t in zip(self.params, self.signature))
         parts = [
             what,
-            "Python source (the class or function, plus the module-level helpers, constants and imports it uses):",
+            "Python source (the class or function, plus the module-level helpers, constants and imports it uses; "
+            "helpers may come from several modules, shown under `# ---- module` headers: reimplement or inline "
+            "them in your file, never import the application's own modules):",
             "```python\n" + self.context.rstrip() + "\n```",
             "Observed argument types (`Any` = an arbitrary Python object; plain types are guaranteed exact):\n" + sig
             + (f"\n  return: {self.return_type}" if self.return_type else ""),

@@ -40,6 +40,7 @@ from .rtypes import decode, strict_equal
 
 _INDEX: dict | None = None
 ACTIVE: list = []  # (key, qualname, module object) of installed natives
+ORIGINALS: dict = {}  # installed dispatcher -> the Python function it replaces
 EVENTS: list = []
 
 
@@ -214,6 +215,10 @@ def install(fn, keys):
             if stale:
                 log(f"not installing {e['qualname']}: module constants changed ({', '.join(stale)})")
                 continue
+            problem = _check_external(e, g)
+            if problem:
+                log(f"not installing {e['qualname']}: {problem}")
+                continue
             mod = _load_ext(e)
             mod.set_fallback(current)
             mod.set_comparator(strict_equal)
@@ -222,6 +227,7 @@ def install(fn, keys):
             current = mod.dispatch
             ACTIVE.append((key, e["qualname"], mod))
         if current is not fn:
+            ORIGINALS[current] = fn
             register_compile_polyfill(current, fn)
         return current
     except Exception as ex:  # noqa: BLE001 - never break the application
@@ -251,7 +257,7 @@ def install_method(cls, name: str, keys) -> None:
             if stale:
                 log(f"not installing {e['qualname']}: module constants changed ({', '.join(stale)})")
                 continue
-            problem = _check_layers(cls, name, fn, e)
+            problem = _check_layers(cls, name, fn, e) or _check_external(e, g)
             if problem:
                 log(f"not installing {e['qualname']}: {problem}")
                 continue
@@ -267,6 +273,41 @@ def install_method(cls, name: str, keys) -> None:
             setattr(cls, name, current)
     except Exception as ex:  # noqa: BLE001 - never break the application
         log(f"install failed for {getattr(cls, '__qualname__', cls)}.{name}: {ex}")
+
+
+def _check_external(e: dict, own_g: dict) -> str | None:
+    """Bundled functions of other modules: every import binding must still be the analysed
+    function, and each such module's helpers and constants unchanged."""
+    from .candidates import module_facts, node_hash, sha256, stable_json
+
+    own = os.path.realpath(e["file"])
+    for b in e.get("bindings") or []:
+        if os.path.realpath(b["file"]) == own:
+            g = own_g
+        else:
+            m = sys.modules.get(b["module"])
+            if m is None:
+                return f"module {b['module']} not loaded"
+            g = m.__dict__
+        f = g.get(b["alias"])
+        f = ORIGINALS.get(f, f) if getattr(f, "__hash__", None) else f  # a helper RiT already serves natively
+        code = getattr(f, "__code__", None)
+        if not isinstance(f, types.FunctionType) or f.__qualname__ != b["name"] or \
+                os.path.realpath(code.co_filename) != os.path.realpath(b["target_file"]):
+            return f"{b['alias']} no longer binds {b['target_module']}.{b['name']}"
+    for x in e.get("external") or []:
+        facts = module_facts(x["file"])
+        if facts is None or any(d not in facts.functions for d in x["deps"]) or sha256(stable_json(
+                {d: node_hash(facts.functions[d]) for d in x["deps"]}))[:16] != x["deps_hash"]:
+            return f"helpers in {x['module']} changed since optimisation"
+        m = sys.modules.get(x["module"])
+        g = m.__dict__ if m is not None else None
+        if x.get("constants") and g is None:
+            return f"module {x['module']} not loaded"
+        stale = [c for c, v in x.get("constants", {}).items() if c not in g or not strict_equal(g[c], decode(v))]
+        if stale:
+            return f"constants of {x['module']} changed ({', '.join(stale)})"
+    return None
 
 
 def _check_layers(cls, name: str, fn, e: dict) -> str | None:

@@ -70,8 +70,11 @@ class _CyChecker(_Checker):
     """Purity checker for one function or method body (type-agnostic)."""
 
     def __init__(self, func, facts: ModuleFacts, consts: dict, self_name: str | None, methods: dict,
-                 fresh_helpers: frozenset = frozenset(), is_helper: bool = False):
+                 fresh_helpers: frozenset = frozenset(), is_helper: bool = False, imported: dict | None = None,
+                 static: bool = False):
         self.self_name = self_name
+        self.imported = imported or {}      # alias -> module-level function of another module (bundled)
+        self.static = static                # a @staticmethod of the class (no receiver)
         self.fresh_helpers = fresh_helpers  # module functions that always return a new object
         self.is_helper = is_helper          # helpers may mutate their parameters (checked at call sites)
         self.mutated_params: set[str] = set()
@@ -89,6 +92,9 @@ class _CyChecker(_Checker):
         self.parents = {id(c): p for p in ast.walk(func) for c in ast.iter_child_nodes(p)}
         # Type annotations are not executed by the body: skip them.
         self.skip: set[int] = set()
+        if static:
+            for d in func.decorator_list:
+                self.skip.update(id(x) for x in ast.walk(d))
         for n in ast.walk(func):
             anns = []
             if isinstance(n, ast.arg) and n.annotation is not None:
@@ -102,7 +108,9 @@ class _CyChecker(_Checker):
 
     def run(self) -> None:
         f = self.f
-        if f.decorator_list:
+        is_static = self.static and len(f.decorator_list) == 1 and isinstance(f.decorator_list[0], ast.Name) \
+            and f.decorator_list[0].id == "staticmethod"
+        if f.decorator_list and not is_static:
             self.reject("decorated function or method")
         a = f.args
         if a.vararg or a.kwarg or a.kwonlyargs:
@@ -182,6 +190,8 @@ class _CyChecker(_Checker):
                     self.warnings.append("calls a callable passed or bound as a value")
             elif name in self.facts.functions and name not in BUILTINS:
                 self.deps.add(name)
+            elif name in self.imported:
+                self.deps.add(name)
             elif name in BUILTINS or name in EXCEPTIONS:
                 pass
             else:
@@ -238,7 +248,7 @@ class _CyChecker(_Checker):
             return
         if n in self.params or n in self.locals or n in BUILTINS or n in EXCEPTIONS or n in self.facts.math_aliases:
             return
-        if n in self.facts.functions:
+        if n in self.facts.functions or n in self.imported:
             self.deps.add(n)
             return
         g = self.consts.get(n)
@@ -284,6 +294,8 @@ class CyCandidate:
     deps_hash: str = ""
     specialized_from: str = ""    # "Base.method" when specialised for an observed subclass
     layers: list = field(default_factory=list)       # other MRO classes of a specialisation
+    external: list = field(default_factory=list)     # other modules whose functions are bundled
+    bindings: list = field(default_factory=list)     # import bindings of those functions
     has_loop: bool = False
     est_saving_per_run: float = 0.0
     est_opt_cost: float = 0.0
@@ -298,7 +310,8 @@ class CyCandidate:
         return {"backend": "cython", "file": self.file, "qualname": self.qualname, "kind": self.kind,
                 "source_hash": self.source_hash, "deps_hash": self.deps_hash, "constants": self.constants,
                 "signature": self.signature, "return_type": self.return_type,
-                **({"specialized_from": self.specialized_from, "layers": self.layers} if self.layers else {})}
+                **({"specialized_from": self.specialized_from, "layers": self.layers} if self.layers else {}),
+                **({"external": self.external, "bindings": self.bindings} if self.bindings else {})}
 
     def to_json(self) -> dict:
         d = asdict(self)
@@ -326,11 +339,12 @@ def _static_constants(facts: ModuleFacts) -> dict:
     return out
 
 
-def _fresh_helpers(facts: ModuleFacts, consts: dict) -> frozenset:
-    """Module functions that return a new object on every path (fixpoint over helpers)."""
-    out: set[str] = set()
+def _fresh_helpers(facts: ModuleFacts, consts: dict, seed: frozenset = frozenset()) -> frozenset:
+    """Module functions that return a new object on every path (fixpoint over helpers). ``seed``:
+    names known fresh already (imported helpers of other modules)."""
+    out: set[str] = set(seed)
     for _ in range(4):
-        new = set()
+        new = set(seed)
         for name, fn in facts.functions.items():
             try:
                 ch = _CyChecker(fn, facts, consts, None, {}, frozenset(out))
@@ -363,6 +377,46 @@ def _stmt_source(facts: ModuleFacts, name: str) -> str | None:
     if i is None:
         return None
     return ast.get_source_segment(facts.source, facts.tree.body[i])
+
+
+def _imported_functions(lf: ModuleFacts, module: str | None, consts: dict) -> dict:
+    """alias -> (facts, function name, module) for module-level functions of other Python modules
+    bound once in ``lf`` by an import: from the profile's record of the bound value (its code's
+    file), else, for relative imports, from the package layout."""
+    from pathlib import Path
+
+    cand: dict = {}
+    for alias, g in consts.items():
+        q = g.get("qualname", "")
+        if g.get("kind") == "function" and g.get("file") and q and "." not in q and "<" not in q:
+            cand[alias] = (g["file"], q, g.get("module"))
+    for node in lf.tree.body:
+        if not (isinstance(node, ast.ImportFrom) and node.level > 0 and module and module != "__main__"):
+            continue
+        here = Path(lf.path)
+        pkg = module.split(".") if here.name == "__init__.py" else module.split(".")[:-1]
+        if node.level - 1 > len(pkg):
+            continue
+        pkg = pkg[:len(pkg) - (node.level - 1)]
+        base = here.parent
+        for _ in range(node.level - 1):
+            base = base.parent
+        sub = node.module.split(".") if node.module else []
+        target = base.joinpath(*sub) if sub else base
+        f = target.with_suffix(".py") if sub and target.with_suffix(".py").exists() else target / "__init__.py"
+        for a in node.names:
+            cand.setdefault(a.asname or a.name, (str(f), a.name, ".".join(pkg + sub)))
+    out = {}
+    for alias, (f, name, mod) in cand.items():
+        if lf.assign_counts.get(alias, 0) != 1 or alias in lf.functions or not f.endswith(".py"):
+            continue
+        tf = module_facts(f)
+        if tf is None or name not in tf.functions or tf.assign_counts.get(name, 0) != 1:
+            continue
+        if os.path.realpath(tf.path) == os.path.realpath(lf.path):
+            continue
+        out[alias] = (tf, name, mod)
+    return out
 
 
 def _imports_source(facts: ModuleFacts) -> str:
@@ -521,14 +575,30 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
 
     # Per-module context: constants (globals read by helpers are recorded on the helpers' own rows,
     # hence the per-file merge) and fresh-returning helpers.
+    # Functions imported from other modules (``from m import f``) are bundled like local helpers.
     mctx: dict[str, tuple] = {}
+    modnames: dict[str, str] = {os.path.realpath(row["file"]): _norm_module(row.get("module"))}
+    for ly in layers:
+        modnames.setdefault(os.path.realpath(ly.facts.path), ly.module)
 
     def ctx(lf: ModuleFacts):
+        """(facts, constants, fresh helper names, imported helpers alias -> (facts, name, module))."""
         k = os.path.realpath(lf.path)
         if k not in mctx:
             cs = consts_of(lf)
-            mctx[k] = (lf, cs, _fresh_helpers(lf, cs))
+            imps = _imported_functions(lf, modnames.get(k), cs)
+            mctx[k] = (lf, cs, frozenset(), imps)  # provisional, for import cycles
+            for tf, _, mod in imps.values():
+                modnames.setdefault(os.path.realpath(tf.path), mod)
+            seed = frozenset(a for a, (tf, name, _) in imps.items() if name in ctx(tf)[2])
+            mctx[k] = (lf, cs, _fresh_helpers(lf, cs, seed), imps)
         return mctx[k]
+
+    def resolve(lf: ModuleFacts, name: str) -> tuple:
+        if name in lf.functions:
+            return lf, name
+        tf, real, _ = ctx(lf)[3][name]
+        return tf, real
 
     # Methods resolve through the layers in MRO order; a name first bound to a non-function
     # (class attribute, staticmethod(...)) is not a callable method of the unit.
@@ -554,33 +624,38 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
             if name in seen_m:
                 continue
             li, m = methods[name]
-            lf, cs, fresh = ctx(layers[li].facts)
+            lf, cs, fresh, imps = ctx(layers[li].facts)
             sp = [a.arg for a in m.args.posonlyargs + m.args.args]
-            chk = _CyChecker(m, lf, cs, sp[0] if sp else None, mnodes, fresh)
+            static = any(isinstance(d, ast.Name) and d.id == "staticmethod" for d in m.decorator_list)
+            if static and name == fnode.name:
+                c.reasons.append("a staticmethod (served inside the methods that call it)")
+            chk = _CyChecker(m, lf, cs, None if static else (sp[0] if sp else None), mnodes, fresh,
+                             imported=imps, static=static)
             chk.run()
             seen_m[name] = chk
             prefix = "" if name == fnode.name else f"in {name}(): "
             c.reasons += [prefix + r for r in chk.reasons]
             todo_m.extend(chk.method_deps)
-            todo_f.extend((lf, d) for d in chk.deps)
+            todo_f.extend(resolve(lf, d) for d in chk.deps)
         else:
             lf, name = todo_f.pop()
             key = (os.path.realpath(lf.path), name)
             if key in seen_f:
                 continue
-            _, cs, fresh = ctx(lf)
+            _, cs, fresh, imps = ctx(lf)
             is_root = kind == "function" and key == root_key
-            chk = _CyChecker(lf.functions[name], lf, cs, None, {}, fresh, is_helper=not is_root)
+            chk = _CyChecker(lf.functions[name], lf, cs, None, {}, fresh, is_helper=not is_root, imported=imps)
             chk.run()
             seen_f[key] = chk
             prefix = "" if is_root else f"in {name}(): "
             c.reasons += [prefix + r for r in chk.reasons]
             if lf.assign_counts.get(name, 0) != 1:
                 c.reasons.append(f"helper {name}() is rebound at module level")
-            todo_f.extend((lf, d) for d in chk.deps)
+            todo_f.extend(resolve(lf, d) for d in chk.deps)
 
     def fkey(ch: _CyChecker, callee: str) -> tuple:
-        return (os.path.realpath(ch.facts.path), callee)
+        tf, real = resolve(ch.facts, callee)
+        return (os.path.realpath(tf.path), real)
 
     # Helpers may mutate a parameter only if every call site passes a fresh local of the caller
     # (or a parameter the caller, itself a helper, is allowed to mutate: checked transitively).
@@ -647,6 +722,28 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
                              "source_hash": node_hash(ly.cls), "deps": h, "deps_hash": deps_hash(ly.facts, h),
                              "constants": {k: lc[k]["value"] for k in sorted(uc) if "value" in lc.get(k, {})}})
 
+    # Other modules whose functions the unit bundles: each binding (alias in the importing module)
+    # and each module's helpers and constants are part of the identity, re-checked at install.
+    own_files = {os.path.realpath(own.path)} | {os.path.realpath(ly.facts.path) for ly in layers}
+    for ch in checkers:
+        for d in sorted(ch.deps):
+            if d in ch.facts.functions:
+                continue
+            tf, real, mod = ctx(ch.facts)[3][d]
+            b = {"module": modnames.get(os.path.realpath(ch.facts.path)), "file": ch.facts.path, "alias": d,
+                 "target_module": mod, "target_file": tf.path, "name": real}
+            if b not in c.bindings:
+                c.bindings.append(b)
+    ext_files = sorted({k[0] for k in seen_f} - own_files)
+    for rp in ext_files:
+        lf = ctx(module_facts(rp) or own)[0]
+        h, uc, _ = per_file(rp)
+        lc = ctx(lf)[1]
+        c.external.append({"module": modnames.get(rp), "file": lf.path, "deps": h, "deps_hash": deps_hash(lf, h),
+                           "constants": {k: lc[k]["value"] for k in sorted(uc) if "value" in lc.get(k, {})}})
+    if any(not x["module"] for x in c.external) or any(not b["module"] for b in c.bindings):
+        c.reasons.append("cannot name the module of a bundled helper (needed to re-check it at install)")
+
     # Context shown to the model: per module, its imports, the constants/objects used, helpers,
     # and the class (for a specialisation: each MRO class with the methods the unit resolves to it).
     def module_part(lf: ModuleFacts, mod: str, classes: list) -> str:
@@ -662,8 +759,14 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
         parts += classes
         return "\n\n".join(p for p in parts if p)
 
+    ext_parts = []
+    for x in c.external:
+        lf = ctx(module_facts(x["file"]) or own)[0]
+        ext_parts.append(f"# ---- module {x['module']} (helpers used by the unit) ----\n" + module_part(lf, x["module"], []))
     if receiver is None:
         c.context = module_part(facts, row.get("module") or "", [ast.get_source_segment(facts.source, root) or ""])
+        if ext_parts:
+            c.context = "\n\n".join([f"# ---- module {row.get('module')} ----\n" + c.context] + ext_parts)
     else:
         order = [os.path.realpath(ly.facts.path) for ly in layers]
         chunks = [f"# `{c.qualname}` is `{qual}` inherited by `{layers[0].cls.name}`; `self.<name>` resolves "
@@ -675,7 +778,7 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
                        for i, ly in lys]
             lf = lys[0][1].facts
             chunks.append(f"# ---- module {lys[0][1].module} ----\n" + module_part(lf, lys[0][1].module, classes))
-        c.context = "\n\n".join(chunks)
+        c.context = "\n\n".join(chunks + ext_parts)
     c.eligible = not c.reasons
     estimate(c, s, per_strategy_cost)
     return c

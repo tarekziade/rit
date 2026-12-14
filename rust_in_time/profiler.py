@@ -148,7 +148,8 @@ def _referenced_globals(fn) -> dict:
                 except TypeError:
                     pass
             elif isinstance(v, types.FunctionType):
-                out[name] = {"kind": "function", "module": v.__module__, "qualname": v.__qualname__}
+                out[name] = {"kind": "function", "module": v.__module__, "qualname": v.__qualname__,
+                             "file": v.__code__.co_filename}
             elif isinstance(v, types.ModuleType):
                 out[name] = {"kind": "module", "module": v.__name__}
             else:
