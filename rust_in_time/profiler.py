@@ -95,6 +95,7 @@ class Profile:
                 if cs.self_attrs is not None:
                     row["self_types"] = dict(cs.self_types.most_common(4))
                     row["self_attrs"] = {k: dict(v.most_common(4)) for k, v in cs.self_attrs.items()}
+                    row["self_mro"] = {t: cs.self_mro[t] for t in row["self_types"] if t in (cs.self_mro or {})}
                 if cs.obj_samples:
                     obj_samples[fid] = list(cs.obj_samples)
                     row["n_obj_samples"] = len(cs.obj_samples)

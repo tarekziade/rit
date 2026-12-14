@@ -237,7 +237,8 @@ def install_method(cls, name: str, keys) -> None:
         import sys
 
         s = settings()
-        fn = cls.__dict__.get(name)
+        # Resolved like attribute lookup: a subclass specialisation wraps the inherited function.
+        fn = next((k.__dict__[name] for k in cls.__mro__ if name in k.__dict__), None)
         if not isinstance(fn, types.FunctionType):
             return
         g = sys.modules[cls.__module__].__dict__ if cls.__module__ in sys.modules else fn.__globals__
@@ -249,6 +250,10 @@ def install_method(cls, name: str, keys) -> None:
             stale = [k for k, v in e.get("constants", {}).items() if k not in g or not strict_equal(g[k], decode(v))]
             if stale:
                 log(f"not installing {e['qualname']}: module constants changed ({', '.join(stale)})")
+                continue
+            problem = _check_layers(cls, name, fn, e)
+            if problem:
+                log(f"not installing {e['qualname']}: {problem}")
                 continue
             mod = _load_ext(e)
             mod.set_fallback(current)
@@ -262,6 +267,40 @@ def install_method(cls, name: str, keys) -> None:
             setattr(cls, name, current)
     except Exception as ex:  # noqa: BLE001 - never break the application
         log(f"install failed for {getattr(cls, '__qualname__', cls)}.{name}: {ex}")
+
+
+def _check_layers(cls, name: str, fn, e: dict) -> str | None:
+    """For a subclass specialisation, the live MRO must be the analysed one, unchanged: same
+    classes in the same order, each with the source, helpers and constants it was validated with
+    (the subclass itself and its module were checked by the import-time rewrite)."""
+    from .candidates import module_facts, node_hash, sha256, stable_json
+
+    layers = e.get("layers") or []
+    if not layers:
+        return None
+    mro = [k for k in cls.__mro__ if k is not object]
+    if len(mro) != len(layers) + 1:
+        return "class hierarchy changed"
+    if e.get("specialized_from") and fn.__qualname__ != e["specialized_from"]:
+        return f"{name} now resolves to {fn.__qualname__}"
+    for k, ly in zip(mro[1:], layers):
+        if k.__qualname__ != ly["class"] or k.__module__ != ly["module"] and ly["module"] != "__main__":
+            return f"MRO changed ({k.__module__}.{k.__qualname__} instead of {ly['module']}.{ly['class']})"
+        mod = sys.modules.get(k.__module__)
+        f = getattr(mod, "__file__", None)
+        facts = module_facts(f) if f else None
+        node = next((n for n in facts.tree.body if isinstance(n, ast.ClassDef) and n.name == ly["class"]),
+                    None) if facts else None
+        if node is None or node_hash(node) != ly["source_hash"]:
+            return f"{ly['class']} changed since optimisation"
+        if any(d not in facts.functions for d in ly["deps"]) or sha256(stable_json(
+                {d: node_hash(facts.functions[d]) for d in ly["deps"]}))[:16] != ly["deps_hash"]:
+            return f"helpers of {ly['class']} changed since optimisation"
+        g = mod.__dict__
+        stale = [c for c, v in ly.get("constants", {}).items() if c not in g or not strict_equal(g[c], decode(v))]
+        if stale:
+            return f"constants of {ly['module']} changed ({', '.join(stale)})"
+    return None
 
 
 # ---------------------------------------------------------------------------

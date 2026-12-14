@@ -535,8 +535,17 @@ The decision of §4.9 is implemented (`cython_backend.py`, `cython_candidates.py
   helpers (bundled), allow-listed pure stdlib (`math`, `re`, `itertools`, `collections`...).
   Rejected: writes to `self`/arguments/globals, calls of methods on objects held by `self`
   (unknown effects), `self` escaping, I/O, `global`, generators. A helper may mutate a parameter
-  only if every call site passes a fresh local (checked transitively). Methods whose observed
-  receivers are always subclasses are rejected (see limits).
+  only if every call site passes a fresh local (checked transitively).
+- **Subclass specialisation.** A base-class method called on subclasses (sacrebleu
+  `Metric._extract_corpus_statistics` on `CHRF`) gets one unit per observed subclass with ≥ 20 % of
+  the receivers. The recorder stores each receiver type's MRO; `self.<name>` then resolves through
+  that MRO, so the subclass's overrides of the hooks the method calls *are* the unit (the analysis,
+  the prompt context and the purity checks follow them, across modules). The unit is keyed by
+  every class of the MRO plus each module's helpers and constants, installed on the subclass
+  (`Sub.method = dispatcher`, falling back to the inherited function) with an exact
+  `type(self) is Sub` guard, so further subclasses keep the original. At install, the live MRO
+  must match the analysed one class by class (same order, source hash, helpers, constants), and
+  the method must still resolve to the analysed definition; any difference keeps Python.
 - **Selection.** Plain-data functions get a `cython` strategy that competes with Rust literal and
   optimized (fastest validated wins). Methods, object-taking functions and plain functions outside
   the Rust subset go to Cython only. Inner units already covered by a selected outer unit are
@@ -582,9 +591,12 @@ articles). None of the hot functions was Rust-eligible (`set`, `Counter` returns
 
 User CPU **3.73 s → 2.32 s (1.6×)**, output identical, $0.22.
 
-**Limits seen.** (1) The exact-class guard excludes methods always called on subclasses: datatrove
-filters, spaCy `Language`, sacrebleu `Metric` (chrF's corpus statistics). Serving the observed
-subclass when it overrides none of the unit's methods would lift this. (2) Helpers from other
+**Limits seen.** (1) The exact-class guard excluded methods always called on subclasses: datatrove
+filters, spaCy `Language`, sacrebleu `Metric` (chrF's corpus statistics). Subclass specialisation
+(above) lifts that restriction, but not by itself these units: `CHRF._extract_corpus_statistics`
+still fails on logging calls, `_cache_references` writing `self`, cross-module n-gram helpers and
+a `staticmethod`. Serving subclasses only when they override none of the unit's methods would have
+helped neither target: `CHRF` overrides exactly the hooks `Metric` calls. (2) Helpers from other
 modules are not bundled (sacrebleu `CHRF._compute_segment_statistics` calls
 `helpers.extract_all_char_ngrams`; NLTK BLEU uses the `ngrams` generator). (3) Object units are
 validated on ≤ 12 recorded inputs plus ~400 generated ones, much less than §4.8's 430k; runtime

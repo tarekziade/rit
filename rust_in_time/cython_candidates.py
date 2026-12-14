@@ -19,6 +19,7 @@ before and after every call, for the original and the candidate.
 from __future__ import annotations
 
 import ast
+import os
 from dataclasses import asdict, dataclass, field
 
 from . import rtypes
@@ -281,6 +282,8 @@ class CyCandidate:
     context: str = ""
     source_hash: str = ""
     deps_hash: str = ""
+    specialized_from: str = ""    # "Base.method" when specialised for an observed subclass
+    layers: list = field(default_factory=list)       # other MRO classes of a specialisation
     has_loop: bool = False
     est_saving_per_run: float = 0.0
     est_opt_cost: float = 0.0
@@ -294,7 +297,8 @@ class CyCandidate:
     def key_material(self) -> dict:
         return {"backend": "cython", "file": self.file, "qualname": self.qualname, "kind": self.kind,
                 "source_hash": self.source_hash, "deps_hash": self.deps_hash, "constants": self.constants,
-                "signature": self.signature, "return_type": self.return_type}
+                "signature": self.signature, "return_type": self.return_type,
+                **({"specialized_from": self.specialized_from, "layers": self.layers} if self.layers else {})}
 
     def to_json(self) -> dict:
         d = asdict(self)
@@ -369,8 +373,64 @@ def _imports_source(facts: ModuleFacts) -> str:
     return "\n".join(out)
 
 
+def _module_class(facts: ModuleFacts, qual: str):
+    """The module-level class ``qual`` (bound once), else None."""
+    if "." in qual or "<" in qual or facts.assign_counts.get(qual, 0) != 1:
+        return None
+    return next((n for n in facts.tree.body if isinstance(n, ast.ClassDef) and n.name == qual), None)
+
+
+def _class_bindings(cls: ast.ClassDef) -> dict:
+    """Names bound in a class body -> the binding node (FunctionDef or the statement)."""
+    out: dict = {}
+    for item in cls.body:
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            out[item.name] = item
+        elif isinstance(item, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            for t in (item.targets if isinstance(item, ast.Assign) else [item.target]):
+                for n in ast.walk(t):
+                    if isinstance(n, ast.Name):
+                        out[n.id] = item
+    return out
+
+
+@dataclass
+class _Layer:
+    facts: ModuleFacts
+    cls: ast.ClassDef
+    module: str
+
+
+def _receiver_layers(row: dict, receiver: str, c: "CyCandidate"):
+    """The observed receiver class's MRO as statically analysable layers, or None (reason added)."""
+    mro = (row.get("self_mro") or {}).get(receiver)
+    if not mro:
+        c.reasons.append(f"no MRO recorded for receiver {receiver}")
+        return None
+    layers = []
+    for mod, q, f in mro:
+        lf = module_facts(f) if f and f.endswith(".py") else None
+        node = _module_class(lf, q) if lf is not None else None
+        if node is None:
+            c.reasons.append(f"class {mod}.{q} in the MRO of {receiver} is not a module-level Python class")
+            return None
+        layers.append(_Layer(lf, node, mod))
+    return layers
+
+
+def _norm_module(mod: str | None) -> str:
+    return "__main__" if mod in (None, "__main__") else mod
+
+
 def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
-                 file_globals: dict | None = None) -> CyCandidate:
+                 file_globals: dict | None = None, receiver: str | None = None) -> CyCandidate:
+    """Analyse one function or method. ``file_globals``: realpath -> recorded globals of that file.
+
+    ``receiver``: for a method mostly called on subclasses, the observed subclass to specialise
+    for. Its ``self.<name>`` calls then resolve through the subclass's MRO (overrides included),
+    the unit is keyed by every class of that MRO, and it is installed on the subclass with an
+    exact ``type(self) is Subclass`` guard."""
+    file_globals = file_globals or {}
     qual = row.get("qualname", row["name"])
     kind = "method" if "." in qual else "function"
     c = CyCandidate(fid=row["id"], file=row["file"], qualname=qual, kind=kind, module=row.get("module"),
@@ -387,21 +447,47 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
     if facts is None:
         c.reasons.append("source unavailable")
         return c
+
+    def consts_of(lf: ModuleFacts) -> dict:
+        own = os.path.realpath(lf.path) == os.path.realpath(row["file"])
+        return {**_static_constants(lf), **file_globals.get(os.path.realpath(lf.path), {}),
+                **(row.get("globals", {}) if own else {})}
+
     cls = None
+    layers: list[_Layer] = []
     if kind == "method":
         cls, fnode = _find_class_method(facts, qual, row["line"])
         if fnode is None:
             c.reasons.append("not a method of a module-level class")
             return c
         st = row.get("self_types") or {}
-        exact = sum(n for t, n in st.items() if t == f"{row.get('module')}.{cls.name}" or
-                    (row.get("module") in (None, "__main__") and t == f"__main__.{cls.name}"))
-        if st and exact == 0:
-            c.reasons.append(f"receivers are always subclasses of {cls.name} (the native path serves exact "
-                             "instances only)")
-        elif st and exact < sum(st.values()):
-            c.warnings.append(f"{1 - exact / sum(st.values()):.0%} of receivers are subclasses: they keep the "
-                              "original path")
+        own_name = f"{_norm_module(row.get('module'))}.{cls.name}"
+        total = sum(st.values())
+        exact = sum(n for t, n in st.items() if t == own_name)
+        if receiver is not None:
+            layers = _receiver_layers(row, receiver, c)
+            if layers is None:
+                return c
+            # The receiver must resolve the root method to this very definition.
+            first = next((i for i, ly in enumerate(layers) if fnode.name in _class_bindings(ly.cls)), None)
+            if first is None or layers[first].cls is not cls or os.path.realpath(layers[first].facts.path) != \
+                    os.path.realpath(row["file"]):
+                c.reasons.append(f"{receiver} does not inherit {qual} (overridden)")
+                return c
+            share = st.get(receiver, 0) / total if total else 0
+            c.specialized_from = qual
+            c.qualname = f"{layers[0].cls.name}.{fnode.name}"
+            c.file, c.module = layers[0].facts.path, layers[0].module
+            if share < 1:
+                c.warnings.append(f"specialised for {receiver} ({share:.0%} of receivers); other receivers keep "
+                                  "the original path")
+        else:
+            layers = [_Layer(facts, cls, _norm_module(row.get("module")))]
+            if st and exact == 0:
+                c.reasons.append(f"receivers are always subclasses of {cls.name} (see the per-subclass units)")
+            elif st and exact < total:
+                c.warnings.append(f"{1 - exact / total:.0%} of receivers are subclasses: they keep the "
+                                  "original path")
     else:
         fnode = facts.functions.get(row["name"])
         if fnode is None or "<locals>" in qual or fnode.lineno != row["line"] and not fnode.decorator_list:
@@ -433,49 +519,77 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
     if not row.get("return_types"):
         c.reasons.append("no return observed")
 
-    # Globals read by helpers are recorded on the helpers' own rows: merge every row of this file.
-    consts = {**_static_constants(facts), **(file_globals or {}), **row.get("globals", {})}
-    fresh_helpers = _fresh_helpers(facts, consts)
-    methods = {n.name: n for n in cls.body if isinstance(n, ast.FunctionDef)} if cls is not None else {}
+    # Per-module context: constants (globals read by helpers are recorded on the helpers' own rows,
+    # hence the per-file merge) and fresh-returning helpers.
+    mctx: dict[str, tuple] = {}
+
+    def ctx(lf: ModuleFacts):
+        k = os.path.realpath(lf.path)
+        if k not in mctx:
+            cs = consts_of(lf)
+            mctx[k] = (lf, cs, _fresh_helpers(lf, cs))
+        return mctx[k]
+
+    # Methods resolve through the layers in MRO order; a name first bound to a non-function
+    # (class attribute, staticmethod(...)) is not a callable method of the unit.
+    methods: dict = {}       # name -> (layer index, FunctionDef)
+    shadowed: set = set()
+    for i, ly in enumerate(layers):
+        for name, b in _class_bindings(ly.cls).items():
+            if name in methods or name in shadowed:
+                continue
+            if isinstance(b, ast.FunctionDef):
+                methods[name] = (i, b)
+            else:
+                shadowed.add(name)
+    mnodes = {n: m for n, (_, m) in methods.items()}
     seen_m: dict[str, _CyChecker] = {}
-    seen_f: dict[str, _CyChecker] = {}
+    seen_f: dict[tuple, _CyChecker] = {}   # (realpath, name)
+    root_key = (os.path.realpath(row["file"]), fnode.name)
     todo_m = [fnode.name] if kind == "method" else []
-    todo_f = [] if kind == "method" else [fnode.name]
+    todo_f = [] if kind == "method" else [(facts, fnode.name)]
     while todo_m or todo_f:
         if todo_m:
             name = todo_m.pop()
             if name in seen_m:
                 continue
-            m = methods[name]
+            li, m = methods[name]
+            lf, cs, fresh = ctx(layers[li].facts)
             sp = [a.arg for a in m.args.posonlyargs + m.args.args]
-            chk = _CyChecker(m, facts, consts, sp[0] if sp else None, methods, fresh_helpers)
+            chk = _CyChecker(m, lf, cs, sp[0] if sp else None, mnodes, fresh)
             chk.run()
             seen_m[name] = chk
             prefix = "" if name == fnode.name else f"in {name}(): "
             c.reasons += [prefix + r for r in chk.reasons]
             todo_m.extend(chk.method_deps)
-            todo_f.extend(chk.deps)
+            todo_f.extend((lf, d) for d in chk.deps)
         else:
-            name = todo_f.pop()
-            if name in seen_f:
+            lf, name = todo_f.pop()
+            key = (os.path.realpath(lf.path), name)
+            if key in seen_f:
                 continue
-            is_root = kind == "function" and name == fnode.name
-            chk = _CyChecker(facts.functions[name], facts, consts, None, {}, fresh_helpers, is_helper=not is_root)
+            _, cs, fresh = ctx(lf)
+            is_root = kind == "function" and key == root_key
+            chk = _CyChecker(lf.functions[name], lf, cs, None, {}, fresh, is_helper=not is_root)
             chk.run()
-            seen_f[name] = chk
-            prefix = "" if (kind == "function" and name == fnode.name) else f"in {name}(): "
+            seen_f[key] = chk
+            prefix = "" if is_root else f"in {name}(): "
             c.reasons += [prefix + r for r in chk.reasons]
-            if facts.assign_counts.get(name, 0) != 1:
+            if lf.assign_counts.get(name, 0) != 1:
                 c.reasons.append(f"helper {name}() is rebound at module level")
-            todo_f.extend(chk.deps)
+            todo_f.extend((lf, d) for d in chk.deps)
+
+    def fkey(ch: _CyChecker, callee: str) -> tuple:
+        return (os.path.realpath(ch.facts.path), callee)
+
     # Helpers may mutate a parameter only if every call site passes a fresh local of the caller
     # (or a parameter the caller, itself a helper, is allowed to mutate: checked transitively).
     changed = True
     while changed:
         changed = False
-        for cname, ch in list(seen_m.items()) + list(seen_f.items()):
+        for cname, ch in [(n, x) for n, x in seen_m.items()] + [(k[1], x) for k, x in seen_f.items()]:
             for callee, args, node in ch.helper_calls():
-                cal = seen_f.get(callee)
+                cal = seen_f.get(fkey(ch, callee))
                 if cal is None or not cal.mutated_params:
                     continue
                 for i, p in enumerate(cal.params):
@@ -492,8 +606,9 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
                     msg = f"in {cname}(): passes a possibly shared object to {callee}(), which mutates '{p}' (line {node.lineno})"
                     if msg not in c.reasons:
                         c.reasons.append(msg)
-    graph = {**{f"m:{n}": {f"m:{d}" for d in ch.method_deps} | {f"f:{d}" for d in ch.deps} for n, ch in seen_m.items()},
-             **{f"f:{n}": {f"f:{d}" for d in ch.deps} for n, ch in seen_f.items()}}
+    graph = {**{f"m:{n}": {f"m:{d}" for d in ch.method_deps} | {f"f:{fkey(ch, d)}" for d in ch.deps}
+                for n, ch in seen_m.items()},
+             **{f"f:{k}": {f"f:{fkey(ch, d)}" for d in ch.deps} for k, ch in seen_f.items()}}
     if _has_cycle(graph):
         # Allowed (unlike Rust): the native code may reimplement it iteratively; the prompt forbids
         # unbounded native recursion, which could overflow the C stack instead of raising.
@@ -501,30 +616,87 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
     checkers = list(seen_m.values()) + list(seen_f.values())
     c.warnings += sorted({w for ch in checkers for w in ch.warnings})
     c.has_loop = any(ch.has_loop for ch in checkers)
-    c.deps = sorted(n for n in seen_f if not (kind == "function" and n == fnode.name))
     c.method_deps = sorted(n for n in seen_m if n != fnode.name)
-    used_consts = set().union(*(ch.used_consts for ch in checkers)) if checkers else set()
-    used_objs = set().union(*(ch.used_objects for ch in checkers)) if checkers else set()
-    c.constants = {k: consts[k]["value"] for k in sorted(used_consts) if "value" in consts.get(k, {})}
 
-    # Identity: methods are keyed by the whole class (any change in the class invalidates).
-    root = cls if cls is not None else fnode
+    def per_file(path: str):
+        """(helper names, used constants, used objects) of the unit's code in one module."""
+        rp = os.path.realpath(path)
+        chs = [ch for ch in checkers if os.path.realpath(ch.facts.path) == rp]
+        helpers = sorted(k[1] for k in seen_f if k[0] == rp and k != root_key)
+        uc = set().union(*(ch.used_consts for ch in chs)) if chs else set()
+        uo = set().union(*(ch.used_objects for ch in chs)) if chs else set()
+        return helpers, uc, uo
+
+    def deps_hash(lf: ModuleFacts, helpers: list) -> str:
+        return sha256(stable_json({d: node_hash(lf.functions[d]) for d in helpers}))[:16]
+
+    own = layers[0].facts if layers else facts
+    c.deps, used_consts, used_objs = per_file(own.path)
+    own_consts = ctx(own)[1]
+    c.constants = {k: own_consts[k]["value"] for k in sorted(used_consts) if "value" in own_consts.get(k, {})}
+    # Identity: methods are keyed by the whole class (any change in the class invalidates); a
+    # subclass specialisation by every class of its MRO, each with the helpers it uses.
+    root = layers[0].cls if layers else fnode
     c.source_hash = node_hash(root)
-    c.deps_hash = sha256(stable_json({d: node_hash(facts.functions[d]) for d in c.deps}))[:16]
+    c.deps_hash = deps_hash(own, c.deps)
+    if receiver is not None:
+        for ly in layers[1:]:
+            h, uc, _ = per_file(ly.facts.path)
+            lc = ctx(ly.facts)[1]
+            c.layers.append({"module": ly.module, "file": ly.facts.path, "class": ly.cls.name,
+                             "source_hash": node_hash(ly.cls), "deps": h, "deps_hash": deps_hash(ly.facts, h),
+                             "constants": {k: lc[k]["value"] for k in sorted(uc) if "value" in lc.get(k, {})}})
 
-    # Context shown to the model: imports, module-level constants/objects used, helpers, class/function.
-    parts = [_imports_source(facts)]
-    for n in sorted(used_consts | used_objs):
-        src = _stmt_source(facts, n)
-        if src and len(src) < 4000:
-            parts.append(src)
-    for d in c.deps:
-        parts.append(ast.get_source_segment(facts.source, facts.functions[d]) or "")
-    parts.append(ast.get_source_segment(facts.source, root) or "")
-    c.context = "\n\n".join(p for p in parts if p)
+    # Context shown to the model: per module, its imports, the constants/objects used, helpers,
+    # and the class (for a specialisation: each MRO class with the methods the unit resolves to it).
+    def module_part(lf: ModuleFacts, mod: str, classes: list) -> str:
+        helpers, uc, uo = per_file(lf.path)
+        if kind == "function" and os.path.realpath(lf.path) == root_key[0]:
+            helpers = [h for h in helpers if h != fnode.name]
+        parts = [_imports_source(lf)]
+        for n in sorted(uc | uo):
+            src = _stmt_source(lf, n)
+            if src and len(src) < 4000:
+                parts.append(src)
+        parts += [ast.get_source_segment(lf.source, lf.functions[d]) or "" for d in helpers]
+        parts += classes
+        return "\n\n".join(p for p in parts if p)
+
+    if receiver is None:
+        c.context = module_part(facts, row.get("module") or "", [ast.get_source_segment(facts.source, root) or ""])
+    else:
+        order = [os.path.realpath(ly.facts.path) for ly in layers]
+        chunks = [f"# `{c.qualname}` is `{qual}` inherited by `{layers[0].cls.name}`; `self.<name>` resolves "
+                  f"through the MRO {' -> '.join(ly.cls.name for ly in layers)} (classes below are trimmed to "
+                  "the members the unit uses)."]
+        for rp in dict.fromkeys(order):
+            lys = [(i, ly) for i, ly in enumerate(layers) if os.path.realpath(ly.facts.path) == rp]
+            classes = [_trimmed_class(ly, {n for n, (li, _) in methods.items() if li == i and n in seen_m})
+                       for i, ly in lys]
+            lf = lys[0][1].facts
+            chunks.append(f"# ---- module {lys[0][1].module} ----\n" + module_part(lf, lys[0][1].module, classes))
+        c.context = "\n\n".join(chunks)
     c.eligible = not c.reasons
     estimate(c, s, per_strategy_cost)
     return c
+
+
+def _trimmed_class(ly: _Layer, keep: set) -> str:
+    """A class's header, class-level assignments and the methods in ``keep``."""
+    src = ly.facts.source
+    bases = [ast.get_source_segment(src, b) or ast.unparse(b) for b in ly.cls.bases]
+    bases += [f"{k.arg}={ast.unparse(k.value)}" for k in ly.cls.keywords]
+    out = [f"class {ly.cls.name}" + (f"({', '.join(bases)})" if bases else "") + ":"]
+    for item in ly.cls.body:
+        # __init__ shows the model what the instance attributes hold.
+        if isinstance(item, ast.FunctionDef) and (item.name in keep or item.name == "__init__") or \
+                isinstance(item, (ast.Assign, ast.AnnAssign)):
+            seg = ast.get_source_segment(src, item)
+            if seg:
+                out.append(" " * item.col_offset + seg)
+    if len(out) == 1:
+        out.append("    ...  # (no member used by the unit)")
+    return "\n".join(out)
 
 
 def estimate(c: CyCandidate, s: Settings, per_strategy_cost: float) -> None:
@@ -541,6 +713,18 @@ def estimate(c: CyCandidate, s: Settings, per_strategy_cost: float) -> None:
                   and s.expected_future_runs * c.est_saving_per_run > c.est_opt_cost)
 
 
+def _subclass_receivers(row: dict, min_share: float = 0.2, limit: int = 3) -> list[str]:
+    """Observed receiver classes of a method, other than its defining class, worth a specialisation."""
+    st = row.get("self_types") or {}
+    q = row.get("qualname") or ""
+    if "." not in q or not st:
+        return []
+    own = f"{_norm_module(row.get('module'))}.{q.split('.')[0]}"
+    n = sum(st.values())
+    return [t for t, k in sorted(st.items(), key=lambda kv: -kv[1])
+            if t != own and k / n >= min_share and t in (row.get("self_mro") or {})][:limit]
+
+
 def select_units(profile: dict, s: Settings, limit: int = 60, only: list | None = None,
                  per_strategy_cost: float = 85.0) -> list[CyCandidate]:
     """Analyse hot functions and methods; mark units subsumed by a selected outer unit."""
@@ -550,16 +734,27 @@ def select_units(profile: dict, s: Settings, limit: int = 60, only: list | None 
     fglobals: dict = {}
     for row in profile["functions"]:
         for k, v in (row.get("globals") or {}).items():
-            fglobals.setdefault(row["file"], {}).setdefault(k, v)
+            fglobals.setdefault(os.path.realpath(row["file"]), {}).setdefault(k, v)
     for i, row in enumerate(profile["functions"]):
         q = row.get("qualname") or row.get("name")
-        wanted = q in only
+        recv = _subclass_receivers(row)
+        wanted = q in only or any(f"{t.rsplit('.', 1)[-1]}.{q.split('.')[-1]}" in only for t in recv)
         if not wanted and (i >= limit or (total and row["cumtime"] / total < s.min_exclusive_share
                                           and row["tottime"] / total < s.min_exclusive_share)):
             continue
-        c = analyze_unit(row, s, per_strategy_cost, fglobals.get(row["file"]))
+        c = analyze_unit(row, s, per_strategy_cost, fglobals)
         rows[c.fid] = row
         out.append(c)
+        # A method called on subclasses: one specialised unit per frequent observed subclass. The
+        # profiled time is shared among them by receiver count.
+        n = sum((row.get("self_types") or {}).values()) or 1
+        for t in recv:
+            sc = analyze_unit(row, s, per_strategy_cost, fglobals, receiver=t)
+            share = row["self_types"][t] / n
+            sc.ncalls, sc.tottime, sc.cumtime = int(row["ncalls"] * share), row["tottime"] * share, row["cumtime"] * share
+            if sc.eligible:
+                estimate(sc, s, per_strategy_cost)
+            out.append(sc)
     out.sort(key=lambda c: (c.worth_it, c.eligible, c.cumtime), reverse=True)
     chosen: list[CyCandidate] = []
     for c in out:

@@ -51,7 +51,9 @@ def resolve_reference(job: dict):
     if job["kind"] == "method":
         cls_name, meth = qual.split(".")
         cls = getattr(mod, cls_name)
-        return cls.__dict__[meth], cls
+        # A subclass specialisation validates against the inherited function, resolved like Python does.
+        owner = next(k for k in cls.__mro__ if meth in k.__dict__)
+        return owner.__dict__[meth], cls
     return getattr(mod, qual), None
 
 

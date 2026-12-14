@@ -46,6 +46,9 @@ class CodeStats:
     obj_samples: list = field(default_factory=list)  # pickled argument tuples (non-plain inputs)
     obj_attempts: int = 0
     self_attrs: dict | None = None   # name -> Counter of kinds (a type, "class:<type>", "method", ...)
+    # receiver type name -> its MRO as [module, qualname, file or None] (object excluded), recorded
+    # once per type: lets the Cython backend specialise a base-class method for an observed subclass.
+    self_mro: dict | None = None
 
 
 _MISSING = object()
@@ -142,7 +145,11 @@ def attr_kind(obj, name: str) -> str | None:
 
 def _record_self(st: CodeStats, code, obj) -> None:
     cls = type(obj)
-    st.self_types[f"{cls.__module__}.{cls.__qualname__}"] += 1
+    tname = f"{cls.__module__}.{cls.__qualname__}"
+    st.self_types[tname] += 1
+    if st.self_mro is not None and tname not in st.self_mro and len(st.self_mro) < 8:
+        st.self_mro[tname] = [[k.__module__, k.__qualname__, getattr(sys.modules.get(k.__module__), "__file__", None)]
+                              for k in cls.__mro__ if k is not object]
     for name in code.co_names:  # every attribute/global name the code uses
         kind = attr_kind(obj, name)
         if kind is not None:
@@ -200,7 +207,7 @@ class Recorder:
         has_var = bool(code.co_flags & 0x0C)
         st = CodeStats(argnames=tuple(code.co_varnames[:n]), has_varargs=has_var)
         if n and code.co_varnames[0] == "self" and "." in code.co_qualname:
-            st.self_types, st.self_attrs = Counter(), {}
+            st.self_types, st.self_attrs, st.self_mro = Counter(), {}, {}
         return st
 
     def _on_start(self, code, offset):
@@ -227,7 +234,7 @@ class Recorder:
             try:
                 _record_self(st, code, args[0])
             except Exception:
-                st.self_attrs = st.self_types = None
+                st.self_attrs = st.self_types = st.self_mro = None
         if len(st.samples) < self.max_samples:
             total = 0
             ok = True

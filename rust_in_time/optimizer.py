@@ -375,6 +375,20 @@ def _constant_defaults(file: str, qualname: str) -> dict:
     return {p: repr(d.value) for p, d in zip(params[len(params) - len(defs):], defs) if isinstance(d, ast.Constant)}
 
 
+def _import_root(module: str | None, file: str) -> str | None:
+    """The sys.path entry from which ``module`` imports as ``file`` (a script: its directory)."""
+    import os
+
+    p = Path(file)
+    if not module or module == "__main__":
+        return str(p.parent)
+    parts = module.split(".")
+    if p.name == "__init__.py":
+        p = p.parent
+    root = p.parents[len(parts) - 1] if len(p.parents) >= len(parts) else None
+    return os.fspath(root) if root else None
+
+
 def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provider, report: dict, done: set,
                            plain_samples: dict | None = None) -> None:
     import os
@@ -421,8 +435,10 @@ def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provide
         blobs_path = ed / "samples_obj.pkl"
         blobs_path.write_bytes(pickle.dumps(blobs, protocol=5))
         extra = []
-        if not u.module or u.module == "__main__":
-            extra.append(os.path.dirname(u.file))
+        for mod, f in [(u.module, u.file)] + [(ly["module"], ly["file"]) for ly in u.layers]:
+            root = _import_root(mod, f)
+            if root and root not in extra:
+                extra.append(root)
         if target.get("cwd"):
             extra.append(target["cwd"])
         req = cb.CythonRequest(qualname=u.qualname, kind=u.kind, context=u.context, params=u.params,
@@ -437,6 +453,7 @@ def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provide
             "module": u.module if u.module != "__main__" else (target.get("module") or "__main__"),
             "line": u.line, "signature": u.signature, "return_type": u.return_type, "params": u.params,
             "source_hash": u.source_hash, "deps": u.deps, "deps_hash": u.deps_hash, "constants": u.constants,
+            "specialized_from": u.specialized_from, "layers": u.layers,
             "material": material, "build": build_fingerprint(), "abi": abi_key(), "provider": provider.describe(),
             "cython": cb.cython_version(), "call_share": 1.0, "target": target, "warnings": u.warnings,
             "economics": {"est_saving_per_run": u.est_saving_per_run, "profiled_cumtime": u.cumtime,

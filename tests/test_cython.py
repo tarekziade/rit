@@ -75,3 +75,39 @@ def test_method_end_to_end(rit_home):
     assert "Syllabifier.count" in out.stderr and " native" in out.stderr, out.stderr
     # The Loud subclass overrides _is_vowel: its calls must take the original path (guard).
     assert "guard fallbacks" in out.stderr and " 0 guard fallbacks" not in out.stderr, out.stderr
+
+
+def _subclass_workload(tmp_path):
+    for f in ("cysubclass.py", "cyscorer_base.py", "cyscorer_impl.py"):
+        (tmp_path / f).write_text((REPO / "tests" / "data" / f).read_text())
+    return tmp_path / "cysubclass.py"
+
+
+def test_subclass_specialisation(rit_home, tmp_path):
+    """Scorer.score is defined on a base class (one module) and only called on subclasses (another
+    module) that override the hooks it calls: it is specialised for the observed VowelScorer."""
+    script = _subclass_workload(tmp_path)
+    rit("profile", str(script), env=ENV)
+    p = rit("optimize", str(script), "--provider", f"manual:{REPO / 'tests' / 'manual_cy'}",
+            "--strategies", "cython", "--only", "VowelScorer.score", env=ENV)
+    es = [m for m in cache.all_entries() if m["qualname"] == "VowelScorer.score"]
+    assert es and es[0]["status"] == "active", (p.stderr, es and es[0].get("reason"))
+    e = es[0]
+    assert e["specialized_from"] == "Scorer.score" and e["file"].endswith("cyscorer_impl.py")
+    assert [ly["class"] for ly in e["layers"]] == ["Scorer"] and e["layers"][0]["deps"] == ["_clip"]
+    expected = python_out(script)
+    out = rit("run", str(script), env={"RIT_STATS": "1", "RIT_QUIET": ""})
+    assert out.stdout == expected
+    assert "VowelScorer.score" in out.stderr and " native" in out.stderr, out.stderr
+    # LoudVowelScorer (a subclass of VowelScorer overriding _prep) keeps the original path.
+    assert "guard fallbacks" in out.stderr and " 0 guard fallbacks" not in out.stderr, out.stderr
+
+    # Changing the base class (another module than the one the unit is installed in) disables it.
+    base = tmp_path / "cyscorer_base.py"
+    base.write_text(base.read_text().replace("max_per_item = 1000", "max_per_item = 7"))
+    expected = python_out(script)
+    out = rit("run", str(script), env={"RIT_STATS": "1", "RIT_QUIET": ""})
+    assert out.stdout == expected
+    assert "Scorer changed since optimisation" in out.stderr, out.stderr
+    for m in es:
+        cache.remove(m["key"])
