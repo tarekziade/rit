@@ -605,7 +605,15 @@ filters, spaCy `Language`, sacrebleu `Metric` (chrF's corpus statistics). Subcla
 (above) lifts that restriction, but not by itself these units: `CHRF._extract_corpus_statistics`
 still fails on logging calls and `_cache_references` writing `self` (genuinely impure). With
 cross-module helpers and staticmethods, chrF's hot unit `CHRF._compute_segment_statistics`
-(1.35 s of the 1.86 s corpus statistics) and `CHRF._extract_reference_info` become eligible. Serving subclasses only when they override none of the unit's methods would have
+(1.35 s of the 1.86 s corpus statistics) and `CHRF._extract_reference_info` become eligible.
+One `rit optimize --only` (102 s, $0.28) made both active at the first attempt: 1.59× and 1.45×
+against plain Python, output identical, all 12,000 calls native. End to end they add **nothing**:
+`mt_eval.py --chrf-only` takes 2.40 s user CPU in plain Python, 1.86 s with last session's native
+n-gram helpers alone, and 1.86 s with the two new units too. The units' speedup is the
+helpers' speedup again (they bundle them), and what remains is `Counter` construction and
+dict probing, which stay in CPython whoever calls them. Lesson for the cost model: a unit
+covering already-native callees must be benchmarked against the *installed* state, not against
+pure Python; the validator currently measures the latter and overstates such units. Serving subclasses only when they override none of the unit's methods would have
 helped neither target: `CHRF` overrides exactly the hooks `Metric` calls. (2) Helpers from other
 modules were not bundled (now they are, above); NLTK BLEU still uses the `ngrams` generator. (3) Object units are
 validated on ≤ 12 recorded inputs plus ~400 generated ones, much less than §4.8's 430k; runtime

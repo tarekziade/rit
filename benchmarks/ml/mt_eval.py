@@ -4,7 +4,7 @@ Uses the reference libraries as they are: sacrebleu (chrF++), NLTK (corpus BLEU,
 edit distance as a WER proxy). Many of their hot paths are methods or take Counters and
 generators, so they are out of reach of RiT's Rust backend and are Cython-backend use cases.
 
-    python benchmarks/ml/mt_eval.py [--n 3000]
+    python benchmarks/ml/mt_eval.py [--n 3000] [--chrf-only]
 """
 import argparse
 import re
@@ -24,6 +24,7 @@ def lead3(article):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=3000)
+    ap.add_argument("--chrf-only", action="store_true", help="stop after the chrF++ scores")
     a = ap.parse_args()
     ds = load_dataset("abisee/cnn_dailymail", "3.0.0", split="test")
     ds = ds.select(range(min(a.n, len(ds))))
@@ -35,6 +36,8 @@ def main():
     print(f"chrF++ (corpus)  = {chrf.corpus_score(hyps, [refs]).score:.4f}")
     sent = sum(chrf.sentence_score(h, [r]).score for h, r in zip(hyps, refs)) / len(hyps)
     print(f"chrF++ (mean sentence) = {sent:.4f}")
+    if a.chrf_only:
+        return
 
     toks_h = [h.lower().split() for h in hyps]
     toks_r = [[r.lower().split()] for r in refs]
