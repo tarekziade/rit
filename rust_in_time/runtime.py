@@ -149,6 +149,79 @@ def _install_stmt(name: str, keys: list, anchor: ast.AST) -> ast.stmt:
     return stmt
 
 
+def installable(path: str, entries: list | None = None) -> dict[str, list]:
+    """qualname -> keys of the entries the import hook would wire into ``path`` as it is now."""
+    es = entries_for_file(path) if entries is None else entries
+    if not es:
+        return {}
+    try:
+        tree = ast.parse(Path(path).read_bytes())
+    except (OSError, SyntaxError, ValueError):
+        return {}
+    wired = set(rewrite(tree, path, es))
+    out: dict[str, list] = {}
+    for e in es:
+        if e["key"] in wired:
+            out.setdefault(e["qualname"], []).append(e["key"])
+    return out
+
+
+def install_loaded(exclude: tuple[str, str] | None = None):
+    """Install the active entries into modules that are already imported, as the import hook
+    would have done at import time, including ``from m import f`` bindings elsewhere. Used by the
+    validators to time the *installed* state a new unit competes with. ``exclude`` is a
+    (realpath, qualname) never installed (the unit being validated). Returns (undo, qualnames)."""
+    patched: list = []  # (owner, attribute, existed before, previous value)
+    swap: dict = {}
+    done: list = []
+    first = len(ACTIVE)
+    mods = list({id(m): m for m in list(sys.modules.values()) if isinstance(m, types.ModuleType)}.values())
+    for mod in mods:
+        f = getattr(mod, "__file__", None)
+        if not f or not f.endswith(".py"):
+            continue
+        es = [e for e in entries_for_file(f) if (os.path.realpath(f), e["qualname"]) != exclude]
+        for q, keys in installable(f, es).items():
+            if "." in q:
+                cname, meth = q.split(".", 1)
+                cls = mod.__dict__.get(cname)
+                if not isinstance(cls, type):
+                    continue
+                had, old = meth in cls.__dict__, cls.__dict__.get(meth)
+                install_method(cls, meth, keys)
+                if cls.__dict__.get(meth) is not old:
+                    patched.append((cls, meth, had, old))
+                    done.append(q)
+            else:
+                fn = mod.__dict__.get(q)
+                if not isinstance(fn, types.FunctionType):
+                    continue
+                new = install(fn, keys)
+                if new is not fn:
+                    setattr(mod, q, new)
+                    patched.append((mod, q, True, fn))
+                    swap[fn] = new
+                    done.append(q)
+    if swap:
+        for mod in mods:
+            for k, v in list(mod.__dict__.items()):
+                if isinstance(v, types.FunctionType) and v in swap and mod.__dict__[k] is v:
+                    setattr(mod, k, swap[v])
+                    patched.append((mod, k, True, v))
+    for _key, _q, m in ACTIVE[first:]:
+        m.set_shadow(0, 0)
+
+    def undo() -> None:
+        for owner, attr, had, old in reversed(patched):
+            if had:
+                setattr(owner, attr, old)
+            else:
+                delattr(owner, attr)
+        del ACTIVE[first:]
+
+    return undo, done
+
+
 # ---------------------------------------------------------------------------
 # Installation
 # ---------------------------------------------------------------------------

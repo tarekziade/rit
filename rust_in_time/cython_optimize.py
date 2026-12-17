@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import cython_backend as cb
-from . import sandbox
+from . import cache, sandbox
 from .config import log, settings, sha256
 
 
@@ -100,6 +100,9 @@ def validate_object_unit(so: Path, modname: str, unit, blobs_path: Path, workdir
     job = {"file": unit.file, "module": unit.module, "qualname": unit.qualname, "kind": unit.kind,
            "so_path": str(so), "modname": modname, "signature": unit.signature,
            "samples_path": str(blobs_path), "hypothesis_budget": budget, "sys_path": extra_paths}
+    idx = cache.load_index()
+    if idx.get("files"):
+        job["installed_index"] = idx
     jp, op = workdir / "validate_job.json", workdir / "validate_out.json"
     jp.write_text(json.dumps(job))
     if op.exists():
@@ -108,6 +111,8 @@ def validate_object_unit(so: Path, modname: str, unit, blobs_path: Path, workdir
            "HYPOTHESIS_STORAGE_DIRECTORY": str(workdir / ".hypothesis"),
            "PYTHONPATH": os.pathsep.join(extra_paths)}
     readable = [blobs_path.parent] + [Path(p) for p in extra_paths if p]
+    for path, es in (job.get("installed_index") or {}).get("files", {}).items():
+        readable += [Path(path).parent] + [Path(e["so"]).parent for e in es if e.get("so")]
     try:
         p, mech = sandbox.run([sys.executable, "-m", "rust_in_time.cython_validator", str(jp), str(op)],
                               writable=[workdir], readable=readable, cwd=workdir, env=env,

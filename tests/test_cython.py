@@ -144,3 +144,28 @@ def test_cross_module_helper_and_staticmethod(rit_home, tmp_path):
     assert "constants of cypkg.ngrams changed (MIN_N)" in out.stderr, out.stderr
     for m in es:
         cache.remove(m["key"])
+
+
+def test_benchmark_against_installed_helpers(rit_home, tmp_path):
+    """A unit whose helper RiT already serves natively is timed against that installed state,
+    not against pure Python (a unit bundling a native helper can look fast and add nothing)."""
+    import shutil
+    shutil.copytree(REPO / "tests" / "data" / "cypkg", tmp_path / "cypkg")
+    (tmp_path / "cyngram.py").write_text((REPO / "tests" / "data" / "cyngram.py").read_text())
+    script = tmp_path / "cyngram.py"
+    rit("profile", str(script), env=ENV)
+    manual = f"manual:{REPO / 'tests' / 'manual_cy'}"
+    p = rit("optimize", str(script), "--provider", manual, "--strategies", "cython", "--only", "char_ngrams", env=ENV)
+    helper = [m for m in cache.all_entries() if m["qualname"] == "char_ngrams"]
+    assert helper and helper[0]["status"] == "active", (p.stderr, helper and helper[0].get("reason"))
+    assert not helper[0]["bench"]["installed_baseline"]
+    p = rit("optimize", str(script), "--provider", manual, "--strategies", "cython", "--only", "Overlap.score", env=ENV)
+    unit = [m for m in cache.all_entries() if m["qualname"] == "Overlap.score"]
+    assert unit and unit[0]["status"] == "active", (p.stderr, unit and unit[0].get("reason"))
+    b = unit[0]["bench"]
+    assert b["installed_baseline"] == ["char_ngrams"], b
+    assert b["baseline_seconds"] < b["python_seconds"] and b["speedup"] < b["speedup_vs_python"], b
+    out = rit("run", str(script), env={"RIT_STATS": "1", "RIT_QUIET": ""})
+    assert out.stdout == python_out(script)
+    for m in helper + unit:
+        cache.remove(m["key"])

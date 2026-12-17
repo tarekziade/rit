@@ -234,6 +234,7 @@ class Validator:
         self.job = job
         ns: dict = {"__name__": "rit_bundle"}
         exec(compile(job["bundle"], "<rit-bundle>", "exec"), ns)
+        self.ns = ns
         self.py = ns[job["qualname"]]
         self.mod = load_extension(job["so_path"], job["modname"])
         self.mod.set_fallback(self.py)
@@ -489,6 +490,26 @@ class Validator:
         py_t = sum(time_call(self.py, s) for s in uniq)
         nat_t = sum(time_call(self.mod.dispatch, s) for s in uniq)
         after = dict(self.mod.stats())
+        # Baseline as the application runs it: helpers RiT already serves natively installed.
+        base_t, installed = py_t, []
+        if self.job.get("installed"):
+            from . import runtime
+
+            runtime._INDEX = {"files": {"<bundle>": self.job["installed_entries"]}, "modules": {}}
+            saved = {q: self.ns[q] for q in self.job["installed"] if q in self.ns}
+            for q, keys in self.job["installed"].items():
+                if q in saved:
+                    new = runtime.install(saved[q], keys)
+                    if new is not saved[q]:
+                        self.ns[q] = new
+                        installed.append(q)
+            for _k, _q, m in runtime.ACTIVE:
+                m.set_shadow(0, 0)
+            try:
+                if installed:
+                    base_t = sum(time_call(self.py, s) for s in uniq)
+            finally:
+                self.ns.update(saved)
         native_frac = (after["native_ok"] - before["native_ok"]) / max(1, after["calls"] - before["calls"])
         self.mod.set_disabled(True)
         fb_t = time_call(self.mod.dispatch, uniq[0])
@@ -498,7 +519,10 @@ class Validator:
             "samples": len(uniq),
             "python_seconds": py_t,
             "native_seconds": nat_t,
-            "speedup": py_t / nat_t if nat_t > 0 else 0.0,
+            "baseline_seconds": base_t,
+            "installed_baseline": installed,
+            "speedup": base_t / nat_t if nat_t > 0 else 0.0,
+            "speedup_vs_python": py_t / nat_t if nat_t > 0 else 0.0,
             "native_fraction": native_frac,
             "fallback_overhead_ns": (fb_t - py0) * 1e9,
             "per_call_python_us": py_t / len(uniq) * 1e6,

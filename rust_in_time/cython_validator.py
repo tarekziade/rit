@@ -14,7 +14,9 @@ Checks, for every input:
 
 on recorded inputs, edge values and Hypothesis-generated values of the plain-typed parameters
 (object parameters, ``self`` included, are taken from recorded inputs). Then the dispatcher is
-benchmarked against the original on the recorded inputs.
+benchmarked on the recorded inputs against the original as the application would run it: with
+the other active cache entries installed (``speedup``), and against pure Python
+(``speedup_vs_python``).
 """
 
 from __future__ import annotations
@@ -203,8 +205,24 @@ class ObjValidator:
         nat_t = sum(time_call(self.mod.dispatch, a) for a in args)
         after = dict(self.mod.stats())
         frac = (after["native_ok"] - before["native_ok"]) / max(1, after["calls"] - before["calls"])
+        # The unit competes with what RiT already serves natively (e.g. helpers it calls), not
+        # with pure Python: time the original again with the other active entries installed.
+        base_t, installed = py_t, []
+        if self.job.get("installed_index"):
+            from . import runtime
+
+            runtime._INDEX = self.job["installed_index"]
+            undo, installed = runtime.install_loaded(exclude=(str(Path(self.job["file"]).resolve()),
+                                                              self.job["qualname"]))
+            try:
+                if installed:
+                    base_t = sum(time_call(self.ref, a) for a in args)
+            finally:
+                undo()
         return {"samples": len(uniq), "python_seconds": py_t, "native_seconds": nat_t,
-                "speedup": py_t / nat_t if nat_t > 0 else 0.0, "native_fraction": frac,
+                "baseline_seconds": base_t, "installed_baseline": installed,
+                "speedup": base_t / nat_t if nat_t > 0 else 0.0,
+                "speedup_vs_python": py_t / nat_t if nat_t > 0 else 0.0, "native_fraction": frac,
                 "per_call_python_us": py_t / len(uniq) * 1e6, "per_call_native_us": nat_t / len(uniq) * 1e6}
 
 

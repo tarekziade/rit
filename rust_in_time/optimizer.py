@@ -63,6 +63,14 @@ class AttemptLog:
     speedup: float | None = None
 
 
+def _baseline_note(bench: dict) -> str:
+    """How a speedup was measured, for logs and rejection reasons."""
+    inst = bench.get("installed_baseline") or []
+    if not inst:
+        return ""
+    return f" (over installed native {', '.join(inst)}; {bench.get('speedup_vs_python', 0):.2f}x vs pure Python)"
+
+
 def _validate(so: Path, modname: str, c: Candidate, sig: list, samples: list, workdir: Path, budget: float,
               oracle: dict | None = None) -> dict:
     # Samples are written once per entry (they can be large) and referenced by path.
@@ -75,6 +83,16 @@ def _validate(so: Path, modname: str, c: Candidate, sig: list, samples: list, wo
     }
     if oracle and oracle["modname"] != modname:
         job["oracle"] = oracle
+    # Dependencies RiT already serves natively: the benchmark baseline uses them (see validator).
+    from . import runtime
+
+    es = [e for e in runtime.entries_for_file(c.file) if e["qualname"] in c.deps]
+    installed = runtime.installable(c.file, es)
+    readable = [samples_path.parent]
+    if installed:
+        job["installed"] = installed
+        job["installed_entries"] = es
+        readable += [Path(e["so"]).parent for e in es]
     marker = workdir / "validate_current.txt"
     job["marker"] = str(marker)
     jp, op = workdir / "validate_job.json", workdir / "validate_out.json"
@@ -88,7 +106,7 @@ def _validate(so: Path, modname: str, c: Candidate, sig: list, samples: list, wo
 
     try:
         p, mech = sandbox.run([sys.executable, "-m", "rust_in_time.validator", str(jp), str(op)],
-                              writable=[workdir], readable=[samples_path.parent], cwd=workdir, env=env, timeout=budget * 6 + 120,
+                              writable=[workdir], readable=readable, cwd=workdir, env=env, timeout=budget * 6 + 120,
                               memory_limit=settings().validator_memory_mb << 20)
     except subprocess.TimeoutExpired:
         return {"correct": False, "error": f"validation timed out (possible native hang) on {where()}",
@@ -317,7 +335,8 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
                 elif not best["validation"].get("bench"):
                     reason = "no recorded inputs to benchmark on (inputs were not plain data or too large)"
                 else:
-                    reason = f"best speedup {best['speedup']:.2f}x below threshold {s.min_speedup}x"
+                    reason = (f"best speedup {best['speedup']:.2f}x below threshold {s.min_speedup}x"
+                              + _baseline_note(best["validation"].get("bench", {})))
                 impure = next((a.detail for a in logs if "mutat" in a.detail or "alias" in a.detail), None)
                 meta.update({"status": "rejected", "reason": impure or reason})
                 log(f"{c.qualname}: rejected ({meta['reason']})")
@@ -479,15 +498,16 @@ def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provide
             meta["economics"].update({"measured_speedup": r["speedup"], "opt_seconds": opt_cost,
                                       "est_saving_per_run_measured": per_run,
                                       "break_even_runs": opt_cost / per_run if per_run > 0 else None})
-            log(f"{u.qualname}: ACTIVE (cython, {r['speedup']:.2f}x, {meta['costs']['synth_seconds']:.0f}s synthesis, "
-                f"${meta['costs']['cost_usd']:.3f})")
+            log(f"{u.qualname}: ACTIVE (cython, {r['speedup']:.2f}x{_baseline_note(bench)}, "
+                f"{meta['costs']['synth_seconds']:.0f}s synthesis, ${meta['costs']['cost_usd']:.3f})")
             report["optimized"].append({"key": key, "qualname": u.qualname, "signature": u.signature,
                                         "strategy": "cython", "speedup": r["speedup"]})
         else:
             if r and r.get("impure"):
                 reason = r["impure"]
             elif r:
-                reason = f"speedup {r['speedup']:.2f}x below threshold {s.min_speedup}x"
+                reason = (f"speedup {r['speedup']:.2f}x below threshold {s.min_speedup}x"
+                          + _baseline_note(r["validation"].get("bench", {})))
             else:
                 reason = "no correct Cython implementation"
             meta.update({"status": "rejected", "reason": reason})

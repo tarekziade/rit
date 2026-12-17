@@ -613,7 +613,15 @@ n-gram helpers alone, and 1.86 s with the two new units too. The units' speedup 
 helpers' speedup again (they bundle them), and what remains is `Counter` construction and
 dict probing, which stay in CPython whoever calls them. Lesson for the cost model: a unit
 covering already-native callees must be benchmarked against the *installed* state, not against
-pure Python; the validator currently measures the latter and overstates such units. Serving subclasses only when they override none of the unit's methods would have
+pure Python. **Now it is**: both validators time the original a second time with the other active
+entries installed (in the sandbox, as the import hook would, `from m import f` bindings included)
+and rank on that `speedup`; `speedup_vs_python` is kept alongside. Replaying the same two
+generated units: `_extract_reference_info` drops from 1.43× to **0.99×** and is rejected;
+`_compute_segment_statistics` drops from 1.60× to **1.22×**, just over the 1.2 threshold (12
+samples, 129 → 106 µs per call, predicting ~0.13 s per run). Four interleaved `--chrf-only` runs
+with it on/off give 1.90–2.05 s vs 2.05–2.07 s user CPU, about 0.1 s, consistent with the
+prediction; the earlier "nothing" (three runs per state, 0.02 s apart) was within noise for a
+gain this size. Serving subclasses only when they override none of the unit's methods would have
 helped neither target: `CHRF` overrides exactly the hooks `Metric` calls. (2) Helpers from other
 modules were not bundled (now they are, above); NLTK BLEU still uses the `ngrams` generator. (3) Object units are
 validated on ≤ 12 recorded inputs plus ~400 generated ones, much less than §4.8's 430k; runtime
