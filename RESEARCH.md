@@ -706,7 +706,10 @@ A trap for validators: NLTK's `Fraction` subclass compares unnormalised fraction
 (`Fraction(2, 4, _normalize=False) == Fraction(2, 4, _normalize=False)` is `False`, because
 `__eq__` mixes the normalised and the original numerator). A first equivalence check reported
 5,997 false mismatches; comparing `(numerator, denominator)` gives 0. RiT's validators compare
-results with `==`, so an NLTK unit returning such a `Fraction` would be rejected even when correct.
+results with `==` for objects, so an NLTK unit returning such a `Fraction` would have been rejected
+even when correct. `rtypes.strict_equal` (validators and shadow checks) now compares a `Fraction`'s
+numerator, denominator and instance attributes: 12,000/12,000 NLTK pairs agree, and an unreduced
+2/4 no longer equals 1/2, since BLEU reads the unreduced parts.
 
 ## 5. Runtime interception: options evaluated
 

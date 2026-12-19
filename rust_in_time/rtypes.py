@@ -9,6 +9,7 @@ element type of an empty container (unifies with anything), ``Any`` means
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from typing import Any
 
 SCALARS = ("int", "float", "bool", "str", "None")
@@ -289,4 +290,10 @@ def strict_equal(a: Any, b: Any) -> bool:
             return False
         return all(strict_equal(ka, kb) and strict_equal(va, vb)
                    for (ka, va), (kb, vb) in zip(a.items(), b.items()))
+    if isinstance(a, Fraction):
+        # Compare the parts, not the values: subclasses may keep an unreduced form and expose it
+        # (NLTK's Fraction with _normalize=False returns 2/4 as numerator 2, denominator 4), and
+        # their __eq__ can be wrong (that same class says 2/4 != 2/4).
+        return (a.numerator == b.numerator and a.denominator == b.denominator
+                and strict_equal(getattr(a, "__dict__", {}), getattr(b, "__dict__", {})))
     return a == b
