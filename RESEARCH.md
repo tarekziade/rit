@@ -675,8 +675,9 @@ The profile exposed three selection defects, now fixed:
    mutators (`add`, `discard`, `*_update`, `appendleft`, `popleft`, ...) on fresh locals, under
    the same aliasing rule as `list.append`; `find_all_duplicate` becomes eligible.
 
-Still open: `rit report`'s per-function verdict column runs the Rust checker only, so it shows
-Rust reasons (e.g. "Assert") for units the Cython backend accepts.
+`rit report`'s per-function verdict column also ran the Rust checker only, showing Rust reasons
+(e.g. "Assert") for units the Cython backend accepts. It now follows `rit optimize`: Rust if
+eligible, else the Cython unit or its per-subclass specialisation, else the Cython reason.
 
 ## 5. Runtime interception: options evaluated
 

@@ -18,8 +18,41 @@ def _short(path: str, n: int = 48) -> str:
     return p if len(p) <= n else "..." + p[-(n - 3):]
 
 
-def report(pd: Path) -> str:
+def _economics(c, backend: str) -> str:
+    if c.worth_it:
+        return (f"ELIGIBLE ({backend}) est. save {c.est_saving_per_run:.3f}s/run, "
+                f"break-even ~{c.est_break_even_runs:.0f} runs")
+    return f"eligible ({backend}) but not worth it (est. save {c.est_saving_per_run:.4f}s/run)"
+
+
+def _verdict(rust, units: list) -> str:
+    """One row's verdict over both backends, as ``rit optimize`` sees it: Rust first; otherwise
+    the Cython unit (or a per-subclass specialisation of it); otherwise the binding reason, which
+    is the Cython one when Cython analysed the row (it is the more permissive backend)."""
+    if rust is not None and rust.eligible:
+        return _economics(rust, "Rust")
+    ok = [u for u in units if u.eligible]
+    if ok:
+        best = max(ok, key=lambda u: (u.worth_it, u.est_saving_per_run))
+        return _economics(best, "Cython" + (f", as {best.qualname}" if best.specialized_from else ""))
+    if units:
+        base = units[0]
+        specs = [u for u in units if u.specialized_from]
+        if base.reasons and base.reasons[0].startswith("receivers are always subclasses") and specs:
+            base = specs[0]
+        return "rejected: " + (base.reasons[0] if base.reasons else "?")
+    if rust is None:
+        return "below threshold"
+    return "rejected: " + (rust.reasons[0] if rust.reasons else "?")
+
+
+def report(pd: Path, strategies: tuple | None = None) -> str:
+    """``strategies``: the configured synthesis strategies; the verdicts cover Cython only when
+    it is among them and installed, as in ``rit optimize``."""
+    from .optimizer import _cython_available
+
     prof, _ = load_profile(pd)
+    use_cython = "cython" in (strategies or ("cython",)) and _cython_available()
     s = settings()
     out = []
     t = prof["target"]
@@ -38,15 +71,14 @@ def report(pd: Path) -> str:
     out.append("Hot Python functions (self time = Python overhead RiT could remove):")
     out.append(f"  {'self':>8} {'incl':>8} {'calls':>9}  {'function':40s} verdict")
     cands = {c.fid: c for c in select_candidates(prof, s, limit=60)}
+    units: dict = {}
+    if use_cython:
+        from .cython_candidates import select_units
+
+        for u in select_units(prof, s, limit=60):
+            units.setdefault(u.fid, []).append(u)
     for row in prof["functions"][:15]:
-        c = cands.get(row["id"])
-        if c is None:
-            verdict = "below threshold"
-        elif c.eligible:
-            verdict = (f"ELIGIBLE est. save {c.est_saving_per_run:.3f}s/run, break-even ~{c.est_break_even_runs:.0f} runs"
-                       if c.worth_it else f"eligible but not worth it (est. save {c.est_saving_per_run:.4f}s/run)")
-        else:
-            verdict = "rejected: " + (c.reasons[0] if c.reasons else "?")
+        verdict = _verdict(cands.get(row["id"]), units.get(row["id"], []))
         name = f"{row.get('qualname', row['name'])} ({_short(row['file'], 30)}:{row['line']})"
         out.append(f"  {row['tottime']:8.3f} {row['cumtime']:8.3f} {row['ncalls']:>9}  {name[:40]:40s} {verdict[:110]}")
     out.append("")

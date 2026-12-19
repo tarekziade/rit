@@ -91,3 +91,28 @@ def test_callback_time_is_not_counted_as_saved(tmp_path):
     pure = "def total(xs):\n    out = 0\n    for x in xs:\n        out += x * x\n    return out\n"
     c = _unit(tmp_path, pure, "total", ["list[int]"], cumtime=10.0, tottime=0.5)
     assert c.est_saving_per_run > 5
+
+
+def test_report_verdict_covers_both_backends():
+    """``rit report`` shows what ``rit optimize`` would do: Rust, else Cython (or a per-subclass
+    unit), else the Cython reason, which binds because Cython is the more permissive backend."""
+    from types import SimpleNamespace as NS
+
+    from rust_in_time.report import _verdict
+
+    def cand(ok, reasons=(), spec="", qual="f", worth=False):
+        return NS(eligible=ok, reasons=list(reasons), specialized_from=spec, qualname=qual, worth_it=worth,
+                  est_saving_per_run=0.5, est_break_even_runs=170)
+
+    assert _verdict(cand(True), [cand(True)]).startswith("eligible (Rust)")
+    assert _verdict(cand(False, ["unsupported construct: Assert"]), [cand(True, worth=True)]).startswith(
+        "ELIGIBLE (Cython)")
+    base = cand(False, ["receivers are always subclasses of Base (see the per-subclass units)"], qual="Base.m")
+    assert _verdict(None, [base, cand(True, spec="Base.m", qual="Sub.m")]) == \
+        "eligible (Cython, as Sub.m) but not worth it (est. save 0.5000s/run)"
+    assert _verdict(None, [base, cand(False, ["in f(): mutates 'doc'"], spec="Base.m")]) == \
+        "rejected: in f(): mutates 'doc'"
+    assert _verdict(cand(False, ["methods unsupported"]), [cand(False, ["calls self.tok()"])]) == \
+        "rejected: calls self.tok()"
+    assert _verdict(cand(False, ["methods unsupported"]), []) == "rejected: methods unsupported"
+    assert _verdict(None, []) == "below threshold"

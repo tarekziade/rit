@@ -245,7 +245,7 @@ def cmd_report(argv: list[str]) -> int:
     if pd is None or not (pd / "profile.json").exists():
         log("no profile found")
         return 2
-    print(report(pd))
+    print(report(pd, tuple(conf("strategies", "literal,optimized,cython").split(","))))
     return 0
 
 
