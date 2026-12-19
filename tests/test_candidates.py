@@ -79,3 +79,23 @@ def test_rejects_recursion_generators_globals(tmp_path):
 def test_rejects_unsupported_types(tmp_path):
     c = analyze(tmp_path, "def f(r):\n    return r['a']\n", "f", ["dict[str, Any]"])
     assert not c.eligible and any("signature" in r for r in c.reasons)
+
+
+def test_tuple_assignment_of_fresh_containers(tmp_path):
+    """``words, cur = [], []`` binds two fresh lists; ``a, b = xs, []`` does not make ``a`` fresh."""
+    src = """
+    def f(s):
+        words, cur = [], []
+        for ch in s:
+            if ch == " ":
+                words.append("".join(cur))
+                cur = []
+            else:
+                cur.append(ch)
+        words.append("".join(cur))
+        return words
+    """
+    c = analyze(tmp_path, src, "f", ["str"], ret="list[str]")
+    assert c.eligible, c.reasons
+    c = analyze(tmp_path, "def f(xs):\n    a, b = xs, []\n    a.append(1)\n    return len(a)\n", "f", ["list[int]"])
+    assert not c.eligible

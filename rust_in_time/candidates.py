@@ -219,6 +219,17 @@ class _Checker:
                 for t in n.targets:
                     if isinstance(t, ast.Name):
                         bindings.setdefault(t.id, []).append(n.value)
+                    elif (isinstance(t, (ast.Tuple, ast.List)) and isinstance(n.value, (ast.Tuple, ast.List))
+                          and len(t.elts) == len(n.value.elts)
+                          and not any(isinstance(e, ast.Starred) for e in t.elts + n.value.elts)):
+                        # ``words, cur = [], []``: element-wise bindings
+                        for te, ve in zip(t.elts, n.value.elts):
+                            if isinstance(te, ast.Name):
+                                bindings.setdefault(te.id, []).append(ve)
+                            else:
+                                for m in ast.walk(te):
+                                    if isinstance(m, ast.Name) and isinstance(m.ctx, ast.Store):
+                                        bindings.setdefault(m.id, []).append(None)
                     else:
                         for m in ast.walk(t):
                             if isinstance(m, ast.Name) and isinstance(m.ctx, ast.Store):
