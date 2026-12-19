@@ -276,10 +276,7 @@ def cmd_suggest(argv: list[str]) -> int:
                          "packages); each file must be tracked by git with no uncommitted changes")
     ap.add_argument("--force", action="store_true", help="with --apply: skip the git checks")
     ns = ap.parse_args(argv)
-    provider = ns.provider or conf("provider")
-    if not provider:
-        log("no provider: pass --provider (claude, anthropic, ollama:<model>, manual:<dir>)")
-        return 2
+    provider = ns.provider or conf("provider")  # needed only if a function has no cached review
     files, profile = None, None
     if ns.target:
         pd = profile_dir(target_of(ns.target)[0])

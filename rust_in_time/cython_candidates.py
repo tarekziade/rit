@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, field
 from . import rtypes
 from .candidates import (
     ALLOWED_BUILTINS, EXCEPTIONS, MATH_ATTRS, MUTATING_METHODS, PURE_METHODS, ModuleFacts, _Checker, _has_cycle,
-    busy_time, module_facts, node_hash,
+    OTHER_THREAD, busy_time, module_facts, node_hash,
 )
 from .config import Settings, sha256, stable_json
 
@@ -516,6 +516,9 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
                     cumtime=row["cumtime"])
     if "qualname" not in row:
         c.reasons.append("no runtime information recorded")
+        return c
+    if row.get("other_thread_calls"):
+        c.reasons.append(OTHER_THREAD)
         return c
     if row.get("has_varargs"):
         c.reasons.append("uses *args/**kwargs")

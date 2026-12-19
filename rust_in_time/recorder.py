@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import sys
+import threading
 import types
 from collections import Counter
 from dataclasses import dataclass, field
@@ -34,6 +35,7 @@ class CodeStats:
     has_varargs: bool
     calls: int = 0
     returns: int = 0
+    other_thread_calls: int = 0  # observed calls made on a thread other than the profiled one
     signatures: Counter = field(default_factory=Counter)
     return_types: Counter = field(default_factory=Counter)
     samples: list = field(default_factory=list)
@@ -168,10 +170,13 @@ class Recorder:
         self.max_large_elems = max_large_elements
         self.stats: dict = {}  # code -> CodeStats
         self._skip: set = set()
+        self.main = threading.get_ident()
+        self.other_threads: set = set()  # idents of other threads seen running Python
         self._active = False
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> bool:
+        self.main = threading.get_ident()
         mon = sys.monitoring
         try:
             mon.use_tool_id(TOOL_ID, "rust-in-time")
@@ -213,6 +218,9 @@ class Recorder:
     def _on_start(self, code, offset):
         if _IN_PICKLE:  # application code run by pickling a sample: not observed
             return None
+        tid = threading.get_ident()
+        if tid != self.main:
+            self.other_threads.add(tid)
         st = self.stats.get(code)
         if st is None:
             if code in self._skip:
@@ -223,6 +231,8 @@ class Recorder:
                 return sys.monitoring.DISABLE
             self.stats[code] = st
         st.calls += 1
+        if tid != self.main:
+            st.other_thread_calls += 1
         try:
             frame = sys._getframe(1)
             loc = frame.f_locals

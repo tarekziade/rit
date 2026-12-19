@@ -183,6 +183,8 @@ def test_third_party_entries_are_upstream_not_rewritten(monkeypatch):
     monkeypatch.setattr("rust_in_time.providers.get_provider", lambda spec: Refuses())
     md = suggest.run(None, suggest.Options(provider="refuses"))
     assert "No function of the project itself" in md
+    # Nothing goes to a model, so no provider (and no consent) is needed either.
+    assert suggest.run(None, suggest.Options(provider=None)) == md
     assert "## Upstream bottlenecks" in md and "| `dumps` | `json/__init__.py` |" in md
     assert "served natively by RiT (3.0×, rust)" in md
 

@@ -63,6 +63,10 @@ def report(pd: Path, strategies: tuple | None = None) -> str:
     if wait > 0.01:
         out.append(f"  of which {wait:.3f}s blocked in native waits (poll, locks, sleep): left out of the "
                    "hotness threshold")
+    if prof.get("other_threads"):
+        out.append(f"  Python also ran on {prof['other_threads']} other thread(s). cProfile keeps one call stack "
+                   "for all threads, so self times are mixed across them: functions seen on another thread are "
+                   "rejected, and the main thread's hottest rows may include time spent waiting for them.")
     out.append("")
     out.append("Top native (C/C++/Rust extension) entries by self time:")
     for r in prof["native_top"][:5]:

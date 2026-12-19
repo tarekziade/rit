@@ -6,6 +6,12 @@ cProfile in CPython >= 3.12 is driven by sys.monitoring and records C calls
 entries. A Python function's ``tottime`` therefore *excludes* time spent in
 native callees: it is the function's own interpreter overhead, which is what
 RiT can hope to remove. Inclusive time is reported but never used for ranking.
+
+cProfile's monitoring callbacks fire on every thread but keep a single call stack, so when
+other threads run Python (autograd hooks, loader pools, ``threading`` workers) the times of
+functions on both sides are mixed up: an autograd hook can show seconds of "self time" that
+the main thread spent waiting. The recorder notes which functions ran off the profiled
+thread; selection rejects them, and the report warns.
 """
 
 from __future__ import annotations
@@ -92,6 +98,8 @@ class Profile:
                 row["signatures"] = [{"sig": list(sig), "count": n} for sig, n in cs.signatures.most_common(8)]
                 row["return_types"] = dict(cs.return_types.most_common(8))
                 row["observed_calls"] = cs.calls
+                if cs.other_thread_calls:
+                    row["other_thread_calls"] = cs.other_thread_calls
                 row["unsampled_calls"] = cs.unsampled
                 if cs.self_attrs is not None:
                     row["self_types"] = dict(cs.self_types.most_common(4))
@@ -123,6 +131,9 @@ class Profile:
             "native_tottime": native_tt,
             "wait_tottime": sum(r["tottime"] for r in native_entries if is_wait(r["name"])),
             "python_share": python_tt / tot if tot else 0.0,
+            # cProfile (3.12+) keeps one call stack for every thread: when other threads run Python,
+            # self times are mixed across threads.
+            "other_threads": len(self.recorder.other_threads),
             "functions": funcs,
             "native_top": native_entries[:25],
         }

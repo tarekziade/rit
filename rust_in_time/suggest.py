@@ -87,7 +87,7 @@ _FENCE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.S)
 
 @dataclass
 class Options:
-    provider: str
+    provider: str | None
     allow_remote: bool = False
     share_inputs: bool = False
     retry: bool = False
@@ -443,14 +443,7 @@ def run(files: set | None, opts: Options, profile: dict | None = None) -> str:
     from .optimizer import ConsentError
     from .providers import get_provider
 
-    provider = get_provider(opts.provider)
-    ok, why = provider.available()
-    if not ok:
-        raise ProviderError(f"provider {provider.describe()} unavailable: {why}")
-    if provider.remote and not opts.allow_remote:
-        raise ConsentError(f"provider {provider.describe()} sends function source and native code off this machine. "
-                           "Re-run with --allow-remote (or `rit config set allow_remote true`) to consent.")
-    results, skipped = [], []
+    results, skipped, todo = [], [], []
     entries = [m for m in cache.all_entries() if files is None or m.get("file") in files]
     for meta in entries:
         if opts.only and meta.get("qualname") not in opts.only:
@@ -461,7 +454,22 @@ def run(files: set | None, opts: Options, profile: dict | None = None) -> str:
         if why:
             skipped.append((meta.get("qualname", "?"), why))
             continue
-        cached = (cache.entry_dir(meta["key"]) / "suggestion.json").exists() and not opts.retry
+        todo.append((meta, (cache.entry_dir(meta["key"]) / "suggestion.json").exists() and not opts.retry))
+
+    # A provider is needed, and consent to it checked, only when a review calls the model.
+    provider = None
+    if any(not cached for _, cached in todo):
+        if not opts.provider:
+            raise ProviderError("no provider: pass --provider (claude, anthropic, ollama:<model>, manual:<dir>)")
+        provider = get_provider(opts.provider)
+        ok, why = provider.available()
+        if not ok:
+            raise ProviderError(f"provider {provider.describe()} unavailable: {why}")
+        if provider.remote and not opts.allow_remote:
+            raise ConsentError(f"provider {provider.describe()} sends function source and native code off this "
+                               "machine. Re-run with --allow-remote (or `rit config set allow_remote true`) to "
+                               "consent.")
+    for meta, cached in todo:
         log(f"{meta['qualname']}: " + ("cached review" if cached else f"reviewing with {provider.describe()}"))
         r = suggest_entry(meta, provider, opts)
         sp = (r.get("check") or {}).get("bench", {}).get("speedup")

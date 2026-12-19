@@ -66,6 +66,10 @@ def is_wait(name: str) -> bool:
     return bool(_WAIT_RE.search(name))
 
 
+OTHER_THREAD = ("runs on another thread: cProfile keeps one call stack for all threads, so its self "
+                "time mixes in other threads' work")
+
+
 def busy_time(profile: dict) -> float:
     """Profiled self time minus time spent blocked in native waits: the denominator of the
     hotness threshold. Profiles written before ``wait_tottime`` existed fall back to the native
@@ -345,7 +349,7 @@ class _Checker:
                 elif isinstance(t, ast.Name):
                     # `x += [..]` mutates a list in place; only allowed on fresh names
                     # or parameters observed to be immutable.
-                    if t.id not in self.fresh and not (t.id in self.immutable_params) and \
+                    if t.id not in self.fresh and t.id not in self.immutable_params and \
                             isinstance(node.value, (ast.List, ast.ListComp, ast.Dict, ast.DictComp)):
                         self.reject(f"in-place extension of '{t.id}' (possible aliasing)", node)
                     if t.id in self.params and t.id not in self.immutable_params:
@@ -510,6 +514,9 @@ def analyze_function(row: dict, s: Settings, per_strategy_cost: float | None = N
     )
     if "qualname" not in row:
         c.reasons.append("no runtime type information recorded")
+        return c
+    if row.get("other_thread_calls"):
+        c.reasons.append(OTHER_THREAD)
         return c
     if "." in qual:
         c.reasons.append("not a module-level function (methods/nested functions unsupported)")
