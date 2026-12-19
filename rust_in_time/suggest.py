@@ -7,8 +7,9 @@ suggestion is reported only if, in a sandboxed process, it agrees with the origi
 recorded input, on edge values and on Hypothesis-generated inputs, and is measurably faster on the
 recorded inputs. Testing is not proof: the report says so.
 
-Only plain-data function entries are covered (the ones with a recorded ``samples.json``): methods
-and object units are skipped for now.
+Function entries over plain data are covered, from either backend: a Rust entry's bundle, or a
+Cython function unit whose signature is plain data, checked in its real module. Methods and units
+over objects are skipped for now.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from pathlib import Path
 from . import cache, sandbox
 from .config import log, settings
 from .providers import ProviderError
-from .rtypes import decode
+from .rtypes import is_supported
 from .transpiler import input_profile
 
 NO_CHANGE = "NO_PYTHON_IMPROVEMENT"
@@ -129,6 +130,24 @@ def strip_known(suggestion: str, bundle: str) -> str:
     return re.sub(r"\n{3,}", "\n\n\n", "".join(out)).strip("\n") + "\n"
 
 
+def without_present_imports(suggestion: str, file: str) -> str:
+    """The suggestion without the top-level imports its module already has (for display: the diff is
+    against the function alone, and `--apply` adds only imports the module lacks)."""
+    try:
+        mod = ast.parse(Path(file).read_text())
+        tree = ast.parse(suggestion)
+    except (OSError, SyntaxError, ValueError):
+        return suggestion
+    have = {ast.dump(n) for n in mod.body if isinstance(n, (ast.Import, ast.ImportFrom))}
+    drop = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom)) and ast.dump(n) in have]
+    if not drop:
+        return suggestion
+    lines = suggestion.splitlines(keepends=True)
+    for n in sorted(drop, key=lambda n: n.lineno, reverse=True):
+        del lines[n.lineno - 1:n.end_lineno]
+    return "".join(lines).lstrip("\n")
+
+
 def function_source(file: str, qualname: str, line: int) -> str | None:
     """Source of the original definition, as written in its file."""
     try:
@@ -162,11 +181,15 @@ def _check(job: dict, workdir: Path) -> dict:
     jp.write_text(json.dumps(job))
     if op.exists():
         op.unlink()
+    roots = [p for p in job.get("sys_path") or [] if p]
     env = {"PYTHONDONTWRITEBYTECODE": "1", "PATH": "/usr/bin:/bin", "HOME": str(workdir),
            "HYPOTHESIS_STORAGE_DIRECTORY": str(workdir / ".hypothesis")}
+    if roots:
+        env["PYTHONPATH"] = os.pathsep.join(roots)
+    readable = [Path(job["samples_path"]).parent] + [Path(p) for p in roots]
     try:
         p, _ = sandbox.run([sys.executable, "-m", "rust_in_time.suggest_check", str(jp), str(op)],
-                           writable=[workdir], readable=[Path(job["samples_path"]).parent], cwd=workdir, env=env,
+                           writable=[workdir], readable=readable, cwd=workdir, env=env,
                            timeout=job["hypothesis_budget"] * 6 + 300,
                            memory_limit=settings().validator_memory_mb << 20)
     except subprocess.TimeoutExpired:
@@ -178,16 +201,46 @@ def _check(job: dict, workdir: Path) -> dict:
     return json.loads(op.read_text())
 
 
+def _plain_signature(meta: dict) -> bool:
+    sig, ret = meta.get("signature") or [], meta.get("return_type") or ""
+    return bool(ret) and all(is_supported(t) for t in sig) and is_supported(ret, as_return=True)
+
+
 def eligible(meta: dict) -> str | None:
     """Why an entry cannot be covered, or None."""
     ed = cache.entry_dir(meta["key"])
     if meta.get("status") != "active":
         return f"entry is {meta.get('status')}"
-    if "." in meta.get("qualname", ""):
+    if "." in meta.get("qualname", "") or meta.get("kind") == "method":
         return "methods are not covered yet"
-    if not (ed / "bundle.py").exists() or not (ed / "candidates" / "samples.json").exists():
-        return "no plain-data bundle and samples (object unit)"
-    return None
+    if (ed / "bundle.py").exists() and (ed / "candidates" / "samples.json").exists():
+        return None
+    if meta.get("backend") == "cython" and (ed / "context.py").exists() and (ed / "samples_obj.pkl").exists():
+        return None if _plain_signature(meta) else "takes or returns objects (object unit)"
+    return "no recorded samples"
+
+
+def unit_material(meta: dict) -> tuple[str, list, dict]:
+    """(original source shown to the model, decoded samples, checker job fields) for an entry."""
+    from .optimizer import _import_root
+    from .suggest_check import load_samples
+
+    ed = cache.entry_dir(meta["key"])
+    if (ed / "bundle.py").exists():
+        job = {"bundle": (ed / "bundle.py").read_text(), "samples_path": str(ed / "candidates" / "samples.json")}
+        return job["bundle"], load_samples(job), job
+    roots = []
+    for mod, f in [(meta.get("module"), meta["file"])] + [(x["module"], x["file"]) for x in
+                                                          (meta.get("layers") or []) + (meta.get("external") or [])]:
+        r = _import_root(mod, f)
+        if r and r not in roots:
+            roots.append(r)
+    cwd = (meta.get("target") or {}).get("cwd")
+    if cwd and cwd not in roots:
+        roots.append(cwd)
+    job = {"module_ref": True, "module": meta.get("module"), "file": meta["file"], "sys_path": roots,
+           "samples_path": str(ed / "samples_obj.pkl"), "samples_format": "pickle"}
+    return (ed / "context.py").read_text(), load_samples(job), job
 
 
 def suggest_entry(meta: dict, provider, opts: Options) -> dict:
@@ -196,12 +249,10 @@ def suggest_entry(meta: dict, provider, opts: Options) -> dict:
     if out_p.exists() and not opts.retry:
         r = json.loads(out_p.read_text())
         if r.get("suggestion"):
-            r["suggestion"] = strip_known(r["suggestion"], (ed / "bundle.py").read_text())
+            r["suggestion"] = strip_known(r["suggestion"], unit_material(meta)[0])
         return r
     name = meta["qualname"]
-    bundle = (ed / "bundle.py").read_text()
-    samples_path = ed / "candidates" / "samples.json"
-    samples = [decode(s) for s in json.loads(samples_path.read_text())]
+    bundle, samples, job_base = unit_material(meta)
     backend = meta.get("backend", "rust")
     native_p = ed / ("generated.pyx" if backend == "cython" else "generated.rs")
     native = native_p.read_text() if native_p.exists() else "(not available)"
@@ -240,8 +291,8 @@ def suggest_entry(meta: dict, provider, opts: Options) -> dict:
                 result.update(status="error", detail="no Python block defining the function in the answer")
             break
         (wd / "suggestion.py").write_text(src)
-        job = {"qualname": name, "bundle": bundle, "suggestion": src, "signature": meta["signature"],
-               "samples_path": str(samples_path), "hypothesis_budget": opts.hypothesis_budget}
+        job = {**job_base, "qualname": name, "suggestion": src, "signature": meta["signature"],
+               "hypothesis_budget": opts.hypothesis_budget}
         res = _check(job, wd)
         (wd / "check.json").write_text(json.dumps(res, indent=1, default=str))
         result["attempts"].append({"attempt": attempt, "correct": res.get("correct"), "counts": res.get("counts"),
@@ -296,7 +347,8 @@ def render(results: list[dict], skipped: list[tuple[str, str]]) -> str:
         if r.get("explanation"):
             out += ["", r["explanation"]]
         before = function_source(r["file"], r["qualname"], r["line"]) or ""
-        diff = difflib.unified_diff(before.splitlines(keepends=True), r["suggestion"].splitlines(keepends=True),
+        shown = without_present_imports(r["suggestion"], r["file"])
+        diff = difflib.unified_diff(before.splitlines(keepends=True), shown.splitlines(keepends=True),
                                     fromfile=f"a/{Path(r['file']).name}", tofile=f"b/{Path(r['file']).name}")
         out += ["", "```diff", "".join(diff).rstrip(), "```"]
     rest = [r for r in results if r.get("status") != "improved"]
@@ -330,9 +382,13 @@ def _short_path(path: str) -> str:
     return path
 
 
+UPSTREAM_MIN_SHARE = 0.01  # of profiled Python self time; below it a third-party function is not a bottleneck
+
+
 def upstream_bottlenecks(profile: dict | None, entries: list[dict], limit: int = 10) -> list[dict]:
     """Third-party hotspots: active RiT entries in installed code, plus the hottest installed
-    functions of the profile with RiT's verdict on each (as `rit report` gives it)."""
+    functions of the profile (at least UPSTREAM_MIN_SHARE of its Python self time) with RiT's verdict
+    on each (as `rit report` gives it)."""
     rows: dict = {}
     for m in entries:
         if m.get("status") == "active" and not is_local(m.get("file", "")):
@@ -356,7 +412,7 @@ def upstream_bottlenecks(profile: dict | None, entries: list[dict], limit: int =
             for u in select_units(profile, st, limit=60):
                 units.setdefault(u.fid, []).append(u)
         py = profile.get("python_tottime") or 1e-9
-        for r in third[:limit]:
+        for r in [r for r in third if r["tottime"] / py >= UPSTREAM_MIN_SHARE][:limit]:
             q = r.get("qualname") or r["name"]
             key = (r["file"], q)
             row = rows.get(key) or {"qualname": q, "file": r["file"],
@@ -366,9 +422,12 @@ def upstream_bottlenecks(profile: dict | None, entries: list[dict], limit: int =
     return sorted(rows.values(), key=lambda r: -(r.get("self") or 0))
 
 
-def render_upstream(rows: list[dict]) -> str:
+def render_upstream(rows: list[dict], profiled: bool = False) -> str:
     if not rows:
-        return ""
+        if not profiled:
+            return ""
+        return ("\n## Upstream bottlenecks (third-party code)\n\nNone: no function of an installed package or "
+                f"the standard library takes {UPSTREAM_MIN_SHARE:.0%} or more of the profiled Python time.\n")
     out = ["", "## Upstream bottlenecks (third-party code)", "",
            "Hot functions in installed packages and the standard library. `rit suggest` does not rewrite them "
            "(no model call, no patch against `.venv/` or `site-packages`): RiT's native hot-swapping serves them "
@@ -402,7 +461,8 @@ def run(files: set | None, opts: Options, profile: dict | None = None) -> str:
         if why:
             skipped.append((meta.get("qualname", "?"), why))
             continue
-        log(f"{meta['qualname']}: reviewing with {provider.describe()}")
+        cached = (cache.entry_dir(meta["key"]) / "suggestion.json").exists() and not opts.retry
+        log(f"{meta['qualname']}: " + ("cached review" if cached else f"reviewing with {provider.describe()}"))
         r = suggest_entry(meta, provider, opts)
         sp = (r.get("check") or {}).get("bench", {}).get("speedup")
         log(f"  {meta['qualname']}: {r.get('status')}" + (f" ({sp:.2f}x in Python)" if sp else ""))
@@ -412,7 +472,7 @@ def run(files: set | None, opts: Options, profile: dict | None = None) -> str:
     md = render(results, skipped)
     if opts.apply:
         md += render_applied(apply_all(results, opts))
-    md += render_upstream(upstream_bottlenecks(profile, entries))
+    md += render_upstream(upstream_bottlenecks(profile, entries), profiled=profile is not None)
     return md
 
 

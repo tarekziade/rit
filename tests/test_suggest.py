@@ -185,3 +185,78 @@ def test_third_party_entries_are_upstream_not_rewritten(monkeypatch):
     assert "No function of the project itself" in md
     assert "## Upstream bottlenecks" in md and "| `dumps` | `json/__init__.py` |" in md
     assert "served natively by RiT (3.0×, rust)" in md
+
+
+SPLIT = '''from . import helper
+
+
+def split_words(text):
+    out, cur = [], []
+    for ch in text:
+        if ch == helper.SEP:
+            if cur:
+                out.append("".join(cur))
+                cur = []
+        else:
+            cur.append(ch)
+    if cur:
+        out.append("".join(cur))
+    return out
+'''
+
+
+def test_cython_function_unit_checked_in_its_module(rit_home, tmp_path):
+    """A Cython function unit over plain data (context.py + pickled samples, no bundle) is covered:
+    the suggestion runs in a copy of its real module's namespace, so a helper module imported
+    relatively there resolves, and a wrong rewrite is caught on a recorded input."""
+    import pickle
+
+    from rust_in_time import suggest
+    from rust_in_time.providers import get_provider
+
+    pkg = tmp_path / "src" / "splitpkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "helper.py").write_text('SEP = " "\n')
+    (pkg / "mod.py").write_text(SPLIT)
+    meta = {"qualname": "split_words", "kind": "function", "backend": "cython", "strategy": "cython",
+            "file": str(pkg / "mod.py"), "module": "splitpkg.mod", "line": 4, "signature": ["str"],
+            "return_type": "list[str]", "params": ["text"], "status": "active", "speedup": 5.0}
+    key = cache.make_key({"test": "split_words"})
+    ed = cache.entry_dir(key)
+    ed.mkdir(parents=True)
+    (ed / "context.py").write_text(SPLIT)
+    samples = ["a b  c", "tab\tinside word", "", "  lead and trail  "]
+    (ed / "samples_obj.pkl").write_bytes(pickle.dumps([pickle.dumps([s], protocol=5) for s in samples], protocol=5))
+    cache.save_meta(key, meta)
+    meta = {**cache.load_meta(key), "key": key}
+    assert suggest.eligible(meta) is None
+
+    manual = tmp_path / "py"
+    manual.mkdir()
+    opts = suggest.Options(provider=f"manual:{manual}", retry=True, hypothesis_budget=5.0)
+    # str.split() also splits on tabs: wrong on the second recorded input.
+    (manual / "split_words.py").write_text("def split_words(text):\n    return text.split()\n")
+    r = suggest.suggest_entry(meta, get_provider(opts.provider), opts)
+    assert r["status"] == "incorrect", r
+    # `helper` is not imported by the suggestion: it comes from the module's own namespace.
+    (manual / "split_words.py").write_text(
+        "def split_words(text):\n    return [w for w in text.split(helper.SEP) if w]\n")
+    r = suggest.suggest_entry(meta, get_provider(opts.provider), opts)
+    assert r["status"] in ("improved", "not_faster"), r
+    assert r["check"]["counts"]["recorded"] == len(samples)
+
+    # An object signature is not covered.
+    assert "objects" in suggest.eligible({**meta, "signature": ["Tokenizer"]})
+
+
+def test_report_display_and_upstream_threshold(tmp_path):
+    from rust_in_time import suggest
+
+    f = tmp_path / "m.py"
+    f.write_text("import unicodedata\nfrom os import path\n\n\ndef g():\n    pass\n")
+    shown = suggest.without_present_imports("import unicodedata\nimport re\n\n\ndef g():\n    return 1\n", str(f))
+    assert shown.startswith("import re\n") and "unicodedata" not in shown
+    # A profile whose third-party functions are all negligible: one line, no table.
+    assert "None: no function of an installed package" in suggest.render_upstream([], profiled=True)
+    assert suggest.render_upstream([], profiled=False) == ""

@@ -2,8 +2,10 @@
 
     python -m rust_in_time.suggest_check JOB.json OUT.json
 
-The job names the original bundle (the function, its helpers and constants, as RiT bundles them
-for synthesis), the suggested source, the observed signature and the recorded samples. The
+The job names the original, the suggested source, the observed signature and the recorded
+samples. The original is either a bundle (the function, its helpers and constants, as RiT bundles
+them for Rust synthesis) or, for a Cython unit, the function in its real module: the suggestion is
+then run in a copy of that module's namespace, so its imports and helpers resolve. The
 suggestion must agree with the original on every recorded input, on edge values and on
 Hypothesis-generated inputs: same result under ``strict_equal`` (or the same exception type), and
 the same effect on its arguments. Then both are timed on the recorded inputs under CPython.
@@ -31,11 +33,35 @@ def _load(src: str, name: str, label: str):
     return fn
 
 
+def _load_in_module(job: dict):
+    """(original, suggestion) for a function checked in its real module (Cython units)."""
+    from .cython_validator import resolve_reference
+
+    orig, _ = resolve_reference({**job, "kind": "function"})
+    g = dict(orig.__globals__)
+    exec(compile(job["suggestion"], "<suggestion>", "exec"), g)  # noqa: S102 - runs inside the sandbox
+    fn = g.get(job["qualname"])
+    if not callable(fn) or fn is orig:
+        raise ValueError(f"the suggestion code does not define {job['qualname']}()")
+    return orig, fn
+
+
+def load_samples(job: dict) -> list:
+    if job.get("samples_format") == "pickle":  # the Cython path: a pickled list of pickled argument lists
+        with open(job["samples_path"], "rb") as f:
+            return [list(pickle.loads(b)) for b in pickle.load(f)]
+    with open(job["samples_path"]) as f:
+        return [list(decode(s)) for s in json.load(f)]
+
+
 class Checker:
     def __init__(self, job: dict):
         self.name = job["qualname"]
-        self.orig = _load(job["bundle"], self.name, "original")
-        self.new = _load(job["suggestion"], self.name, "suggestion")
+        if job.get("module_ref"):
+            self.orig, self.new = _load_in_module(job)
+        else:
+            self.orig = _load(job["bundle"], self.name, "original")
+            self.new = _load(job["suggestion"], self.name, "suggestion")
         self.sig = [parse(t) for t in job["signature"]]
         # As in the validator: an input on which the original takes longer than this is skipped
         # (no reference); the suggestion may take up to 5x the original's time on it.
@@ -134,8 +160,7 @@ class Checker:
 
 def check(job: dict) -> dict:
     t0 = time.perf_counter()
-    with open(job["samples_path"]) as f:
-        samples = [list(decode(s)) for s in json.load(f)]
+    samples = load_samples(job)
     c = Checker(job)
     c.run(samples, float(job.get("hypothesis_budget", 20.0)))
     res = {"correct": not c.failures and c.counts["recorded"] > 0, "failures": c.failures, "counts": c.counts}
