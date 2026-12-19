@@ -627,6 +627,57 @@ modules were not bundled (now they are, above); NLTK BLEU still uses the `ngrams
 validated on ≤ 12 recorded inputs plus ~400 generated ones, much less than §4.8's 430k; runtime
 shadow checks (1,631 in one stemmed ROUGE run) add evidence after installation.
 
+### 4.11 Why datatrove's hot code is rejected (profile of 2026-12-19, `tests/test_selection.py`)
+
+Before building "impure calls on rare branches become fallback points" (the native would raise at
+a logging call or a `self.stat_update` on a rarely taken branch, and the Python original would
+run instead), we checked how much hot code that would admit. `rit profile` of the FineWeb stage 1
+port (§4.7, 2,000 CC pages, output checksum unchanged), then both eligibility checkers (Rust, and
+Cython with per-subclass units) over all 150 recorded hot units:
+
+| first rejection reason | Python self time | share |
+|---|---|---|
+| calls an object outside the model (spaCy tokenizer, fastText, `URL_MATCH` regex, tldextract, warcio) | 8.06 s | 48 % |
+| eligible, Cython | 2.39 s | 14 % |
+| eligible, Rust | 1.75 s | 10 % |
+| no runtime information (import machinery, generators) | 0.95 s | 6 % |
+| mutates `self` or arguments (stats, `Trie.add_suffix`) | 0.48 s | 3 % |
+| `*args`/`**kwargs`, unsupported constructs, non-constant defaults, C base classes | 1.2 s | 7 % |
+
+Of 16.9 s of profiled Python self time (109 s wall, 86 s of it the parent blocked in `poll` on the
+Trafilatura child), **rare-branch side effects account for almost nothing**: `stat_update`,
+`update_doc_stats` and the writers together hold ~0.04 s. The impure calls that block units run
+on *every* call. The largest, `Language.make_doc` (4.9 s), is not even Python overhead: it calls
+spaCy's Cython tokenizer, which cProfile does not see as a separate entry, so its time lands in
+`make_doc`'s self time; Python overhead is nearer 12 s. Everything eligible totals ~5–6 s under
+cProfile (which inflates call-heavy code 3–6×), probably ~2 s of the 55 s plain run (< 4 %), and
+the best units break even only after ~80 runs at the default cost. **Decision: do not build
+rare-branch fallback points; datatrove is not a RiT target.**
+
+The profile exposed three selection defects, now fixed:
+
+1. **Idle time diluted the hotness threshold.** A unit had to hold 2 % of *total* profiled self
+   time, 86 s of which was `select.poll`: no datatrove unit was even analysed. Native entries that
+   block (`poll`/`select`/`kqueue`, lock `acquire`, `sleep`, `waitpid`, socket `recv`/`accept`) are
+   now left out of the denominator; the profile records `wait_tottime` and `rit report` prints it.
+   Four units now pass the threshold (`find_all_duplicate`, `parse_list`, `word_shape`,
+   `like_num`), all correctly judged not worth it at 50 runs.
+2. **A same-class method used as a value escaped the purity check.** `BaseFilter.filter_batch`
+   is `return list(map(self.filter, batch))`; the checker followed direct `self.m()` calls only,
+   so each per-subclass unit was "eligible" without its `filter` being checked, and a native
+   error after some `filter` calls would have re-run their side effects in the fallback. Bound
+   same-class methods used as values are now dependencies like direct calls: the three
+   specialisations are rejected on `URLFilter.filter` (`self.tldextractor`), `LanguageFilter.filter`
+   (mutates `doc`) and `split_into_words` (non-constant default). Separately, the estimate counted
+   a unit's inclusive time as saved even when it calls a callable it received (that callable stays
+   Python); such units are now credited with their own time only.
+3. **`.add()` on a fresh local set was rejected.** The Cython checker now allows set and deque
+   mutators (`add`, `discard`, `*_update`, `appendleft`, `popleft`, ...) on fresh locals, under
+   the same aliasing rule as `list.append`; `find_all_duplicate` becomes eligible.
+
+Still open: `rit report`'s per-function verdict column runs the Rust checker only, so it shows
+Rust reasons (e.g. "Assert") for units the Cython backend accepts.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
@@ -754,6 +805,8 @@ natives is what we have not found elsewhere.
 ## 10. Recommended next experiments (by expected information gain)
 
 1. ~~A workload where Python overhead is eligible~~ **done** (§4.6: ROUGE, 2.48×).
+   ~~Rare-branch side effects as fallback points~~ **measured, not worth building** (§4.11:
+   ~0.04 s of 16.9 s on datatrove; the blocking calls run on every call).
    ~~Methods of simple classes~~ **measured, not worth building** (§4.7: the blocker is object
    state and callbacks, not the method form). Next in that direction: an **optimized-Python
    strategy** (algorithm and data-structure changes kept in Python, no type restrictions), and
