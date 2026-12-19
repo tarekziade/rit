@@ -123,13 +123,18 @@ def _validate(so: Path, modname: str, c: Candidate, sig: list, samples: list, wo
     return res
 
 
+# Failure origins whose arguments contain recorded values: edge-value inputs replace one argument
+# of a recorded input and keep the others.
+PRIVATE_ORIGINS = {"recorded": "a recorded input", "edge": "an edge value combined with a recorded input"}
+
+
 def _failure_feedback(res: dict, share_inputs: bool) -> str:
     if res.get("error"):
         return res["error"]
     lines = []
     for f in res.get("failures", [])[:6]:
-        if f["origin"] == "recorded" and not share_inputs:
-            lines.append(f"- on a recorded input (not shown, inputs not shared): {f['what']}")
+        if f["origin"] in PRIVATE_ORIGINS and not share_inputs:
+            lines.append(f"- on {PRIVATE_ORIGINS[f['origin']]} (not shown, inputs not shared): {f['what']}")
             continue
         lines.append(f"- [{f['origin']}] input {f['args_repr']}: {f['what']}; Python: {f['expected']}; yours: {f['got']}")
     if res.get("impure"):
