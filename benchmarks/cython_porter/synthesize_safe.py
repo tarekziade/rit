@@ -3,7 +3,6 @@ forced checks (boundscheck/wraparound/overflowcheck/initializedcheck on, cdivisi
 up to 2 repairs on scanner, build or validation failure. Writes build/porter_safe.pyx."""
 import json
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path

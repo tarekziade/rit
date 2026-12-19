@@ -5,7 +5,6 @@ architecture independently of any model (milestone 1) and in tests."""
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 from .base import Provider, ProviderError, ProviderResult

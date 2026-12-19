@@ -116,7 +116,7 @@ def main():
                 times[k].append(dt)
                 outs[k] = out
                 if k == "rit":
-                    res["native_stats"] = [l for l in err.splitlines() if " calls, " in l]
+                    res["native_stats"] = [line for line in err.splitlines() if " calls, " in line]
         for k, v in times.items():
             res[k] = stats(v)
         # profiling overhead (does not modify the cache: profiles go to a scratch RIT_HOME copy)

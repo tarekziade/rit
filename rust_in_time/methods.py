@@ -373,7 +373,7 @@ def summarize(verdicts: list[MethodVerdict], profile: dict) -> list[str]:
     out = []
     py = profile.get("python_tottime", 0.0) or 1e-9
     total_self = sum(v.tottime for v in verdicts)
-    out.append(f"Method what-if (tier 1: methods that only read plain-data state from self; not implemented):")
+    out.append("Method what-if (tier 1: methods that only read plain-data state from self; not implemented):")
     out.append(f"  {len(verdicts)} hot methods, {total_self:.3f}s self time "
                f"({total_self / py:.0%} of profiled Python self time)")
     by_cat: dict[str, list[MethodVerdict]] = {}

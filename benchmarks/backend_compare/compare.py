@@ -30,7 +30,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -276,7 +275,7 @@ def cmd_cython(only: list[str]):
                 continue
             d.mkdir(parents=True, exist_ok=True)
             prompt = build_prompt(fid, policy)
-            history, src, res = [], None, None
+            history, src, res, problem = [], None, None, ""
             for attempt in range(1, MAX_ATTEMPTS + 1):
                 text = prompt if src is None else (
                     prompt + "\n\nYour previous attempt:\n```cython\n" + src.strip() + "\n```\n\nIt was rejected:\n"
@@ -445,7 +444,7 @@ def geomean(xs):
 def cmd_report():
     bench = json.loads((BUILD / "bench.json").read_text())
     names = ["rust-literal", "rust-optimized", "cython-unsafe", "cython-safe"]
-    rows, synth = [], {}
+    rows = []
     for fid, _ in FUNCTIONS:
         r = {"function": fid}
         for n in names:

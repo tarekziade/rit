@@ -26,7 +26,7 @@ from .candidates import Candidate, select_candidates
 from .config import abi_key, build_fingerprint, log, settings, sha256
 from .profiler import load_profile
 from .providers import Provider, ProviderError, get_provider
-from .rtypes import decode, encode, rust_type
+from .rtypes import decode, rust_type
 from .transpiler import (
     SYSTEM_PROMPT, SynthesisRequest, build_prompt, extract_rust, input_profile, repair_prompt, static_check,
 )
@@ -415,7 +415,6 @@ def _import_root(module: str | None, file: str) -> str | None:
 
 def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provider, report: dict, done: set,
                            plain_samples: dict | None = None) -> None:
-    import os
     import pickle
 
     from . import cython_backend as cb

@@ -89,7 +89,6 @@ def test_guards_fall_back_on_unexpected_types(rit_home, tmp_path):
     from rust_in_time import runtime
 
     runtime._INDEX = None
-    script = REPO / "examples" / "primes.py"
     e = next(m for m in cache.all_entries() if m["qualname"] == "count_primes" and m["status"] == "active")
     ns = {}
     exec(compile("def count_primes(limit):\n    return ('py', limit)\n", "x", "exec"), ns)

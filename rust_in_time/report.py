@@ -107,7 +107,7 @@ def report(pd: Path, strategies: tuple | None = None) -> str:
             out.append(f"      {strat:10s} {r['speedup']:.2f}x (attempt {r['attempt']})")
     runs_p = pd / "runs.jsonl"
     if runs_p.exists():
-        runs = [json.loads(l) for l in runs_p.read_text().splitlines() if l.strip()]
+        runs = [json.loads(line) for line in runs_p.read_text().splitlines() if line.strip()]
         prof_runs = [r["wall"] for r in runs if r["mode"] == "profile"]
         plain = [r["wall"] for r in runs if r["mode"] == "run" and not r.get("natives")]
         nat = [r["wall"] for r in runs if r["mode"] == "run" and r.get("natives")]

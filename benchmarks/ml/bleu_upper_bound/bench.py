@@ -3,7 +3,11 @@ hand-compiled modified_precision, interleaved, on the mt_eval.py inputs.
 
     cd benchmarks/ml/bleu_upper_bound && cythonize -i mp_cy.pyx && python bench.py
 """
-import os, re, sys, time, statistics
+import os
+import re
+import sys
+import time
+import statistics
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from datasets import load_dataset
 import nltk.translate.bleu_score as b
@@ -25,7 +29,12 @@ for _ in range(7):
         res[name].append(time.perf_counter() - t0)
 b.modified_precision = orig
 # per-call equivalence on every sentence and order
-key = lambda f: (f.numerator, f.denominator)
+
+
+def key(f):
+    return (f.numerator, f.denominator)
+
+
 bad = sum(key(orig(r, h, n)) != key(mp_cy.modified_precision(r, h, n)) for h, r in zip(toks_h, toks_r) for n in (1, 2, 3, 4))
 p, c = statistics.median(res["plain"]), statistics.median(res["cython"])
 print(f"BLEU plain={vals['plain']!r} cython={vals['cython']!r} identical={vals['plain'] == vals['cython']} mismatches={bad}/12000")

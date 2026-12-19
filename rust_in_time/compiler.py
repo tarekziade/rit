@@ -154,7 +154,7 @@ def build(crate_dir: Path, out_dir: Path, modname: str, timeout: float = 900) ->
 
 def _trim_log(log: str, limit: int = 8000) -> str:
     """Keep compiler diagnostics, drop progress noise."""
-    keep = [l for l in log.splitlines() if not l.strip().startswith(("Compiling ", "Downloaded", "Locking", "Blocking"))]
+    keep = [line for line in log.splitlines() if not line.strip().startswith(("Compiling ", "Downloaded", "Locking", "Blocking"))]
     text = "\n".join(keep)
     return text[-limit:]
 

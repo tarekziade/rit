@@ -74,7 +74,9 @@ def main():
             rec["itl_ms_median"] = statistics.median(itl) * 1e3
         if r > 0:
             runs.append(rec)
-    med = lambda k: statistics.median(x[k] for x in runs) if runs and k in runs[0] else None
+    def med(k):
+        return statistics.median(x[k] for x in runs) if runs and k in runs[0] else None
+
     res = {
         "model": MODEL, "batch": a.batch, "device": a.device, "compile": a.compile, "new": a.new,
         "load_s": load_s, "repeats": len(runs), "digest": digest,

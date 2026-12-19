@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from conftest import REPO, rit
+from conftest import rit
 
 torch = pytest.importorskip("torch")
 
