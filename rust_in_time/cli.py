@@ -7,6 +7,7 @@
     rit profile app.py         profile (types, inputs, hotspots) without optimising
     rit optimize [app.py]      synthesise / build / validate / cache
     rit report [app.py]        profile, candidates, active optimisations, runs
+    rit suggest [app.py]       report faster pure-Python versions of the functions RiT optimised
     rit cache list|show|disable|enable|rm|clear|gc
     rit config get|set KEY [VALUE]
     rit providers              list synthesis backends and availability
@@ -25,7 +26,7 @@ from pathlib import Path
 from . import cache
 from .config import env_flag, log, rit_home, sha256
 
-SUBCOMMANDS = {"run", "profile", "optimize", "report", "cache", "config", "providers", "help", "--help", "-h"}
+SUBCOMMANDS = {"run", "profile", "optimize", "report", "suggest", "cache", "config", "providers", "help", "--help", "-h"}
 
 
 # ---------------------------------------------------------------------------
@@ -249,6 +250,61 @@ def cmd_report(argv: list[str]) -> int:
     return 0
 
 
+def cmd_suggest(argv: list[str]) -> int:
+    import argparse
+
+    from .optimizer import ConsentError
+    from .providers import ProviderError
+    from .suggest import Options, run
+
+    ap = argparse.ArgumentParser(prog="rit suggest", description="For each active optimisation, ask the model "
+                                 "whether the native version's algorithm would also speed up the Python, and "
+                                 "report suggestions that pass differential testing and are faster under CPython.")
+    ap.add_argument("target", nargs="*", help="script path or -m module (default: every active cache entry)")
+    ap.add_argument("--provider", help="claude[:model] | anthropic[:model] | ollama:<model> | manual:<dir>")
+    ap.add_argument("--allow-remote", action="store_true", default=None,
+                    help="consent to sending function source and native code to a remote model")
+    ap.add_argument("--share-inputs", action="store_true", default=None,
+                    help="show failing recorded inputs to the model when a suggestion is rejected")
+    ap.add_argument("--only", action="append", help="review only these functions (comma-separated or repeatable)")
+    ap.add_argument("--retry", action="store_true", help="ask again even if a suggestion is cached")
+    ap.add_argument("--out", help="also write the Markdown report to this file")
+    ap.add_argument("--min-speedup", type=float, default=1.1,
+                    help="speedup under CPython a suggestion needs to count (and to be applied); default 1.1")
+    ap.add_argument("--apply", action="store_true",
+                    help="write suggestions at or above --min-speedup into local project files (never installed "
+                         "packages); each file must be tracked by git with no uncommitted changes")
+    ap.add_argument("--force", action="store_true", help="with --apply: skip the git checks")
+    ns = ap.parse_args(argv)
+    provider = ns.provider or conf("provider")
+    if not provider:
+        log("no provider: pass --provider (claude, anthropic, ollama:<model>, manual:<dir>)")
+        return 2
+    files, profile = None, None
+    if ns.target:
+        pd = profile_dir(target_of(ns.target)[0])
+        if not (pd / "profile.json").exists():
+            log("no profile found for this target; run `rit profile` first")
+            return 2
+        profile = json.loads((pd / "profile.json").read_text())
+        files = {f["file"] for f in profile["functions"]}
+    opts = Options(provider=provider,
+                   allow_remote=bool(ns.allow_remote if ns.allow_remote is not None else conf("allow_remote", False)),
+                   share_inputs=bool(ns.share_inputs if ns.share_inputs is not None else conf("share_inputs", False)),
+                   retry=ns.retry, only=tuple(q for o in (ns.only or []) for q in o.split(",") if q),
+                   min_speedup=ns.min_speedup, apply=ns.apply, force=ns.force)
+    try:
+        md = run(files, opts, profile)
+    except (ConsentError, ProviderError) as e:
+        log(str(e))
+        return 2
+    if ns.out:
+        Path(ns.out).write_text(md)
+        log(f"report written to {ns.out}")
+    print(md)
+    return 0
+
+
 def cmd_cache(argv: list[str]) -> int:
     sub = argv[0] if argv else "list"
     rest = argv[1:]
@@ -352,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_optimize(rest)
     if cmd == "report":
         return cmd_report(rest)
+    if cmd == "suggest":
+        return cmd_suggest(rest)
     if cmd == "cache":
         return cmd_cache(rest)
     if cmd == "config":

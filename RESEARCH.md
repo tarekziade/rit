@@ -711,6 +711,51 @@ even when correct. `rtypes.strict_equal` (validators and shadow checks) now comp
 numerator, denominator and instance attributes: 12,000/12,000 NLTK pairs agree, and an unreduced
 2/4 no longer equals 1/2, since BLEU reads the unreduced parts.
 
+### 4.13 `rit suggest`: bringing the native version's idea back to Python (`benchmarks/results/suggest/`)
+
+In 7 of 13 functions the "optimized" strategy changed the algorithm (§4.2). Those changes do not
+need Rust. `rit suggest` shows the model each active entry of the *project* (original bundle,
+winning native code, per-strategy speedups, aggregate input statistics; never recorded values)
+and asks whether the native version relies on an algorithm or data-structure change that would
+also speed up CPython. A pure-Python answer is checked in the sandbox like a native candidate:
+same result under `strict_equal` (or same exception type) and same effect on arguments, on every
+recorded input, edge values and Hypothesis inputs; then both are timed on the recorded inputs.
+Third-party entries (installed packages, `.venv/`, the standard library) are never sent: they are
+listed as upstream bottlenecks with RiT's verdict, since native hot-swapping already serves them.
+
+On the 13 §4.2 functions, rebuilt from the archived Rust without model calls, Claude through the
+`claude` CLI's default model ($0.59, one call each, every answer correct on its first attempt):
+
+| function | plain-Python speedup | native | change |
+|---|---|---|---|
+| `count_primes` | 1013× | 3625× | odds-only sieve with slice assignment, `bytearray.count` |
+| `pairs_with_sum` | 648× | 9298× | O(n²) → O(n) with a `Counter` |
+| `unique_in_order` | 435× | 1549× | O(n·k) → O(n) with a `set`, unhashables kept on the original path |
+| `count_inversions` | 129× | 2933× | O(n²) → O(n log n) |
+| `caesar` | 50× | 170× | `str.translate` |
+| `word_lengths` | 4.9× | 45× | `bytes.translate` + `split` + `Counter` on ASCII, original path otherwise |
+| `blur` | 1.4× | 7.8× | |
+
+Three were correct but slower in CPython (`moving_average` 0.71×, `matmul` 0.92×, `cooccurrence`
+0.96×): what helped natively was unboxed loops. The model declined the other three
+(`bigram_counts`, `histogram`, `run_length`) as compilation-only, matching §4.2, where literal
+translation won them. **Algorithmic findings transfer; compilation gains do not.** The native
+version stays 3.6–14× ahead even where the idea transfers.
+
+`--apply --min-speedup 1.25` wrote the 7 into a git copy of the workloads (5 files). All six programs
+print identical output. One run each, user CPU: `primes` 1.29 → 0.01 s, `inversions` 1.22 → 0.02 s,
+`strings` 0.76 → 0.07 s, `lists` 0.79 → 0.50 s. `nested_loops` 0.48 → 0.52 s: `blur` passed
+at exactly 1.25× per call, which does not show up in the program. `--apply` edits only project
+files tracked by git with no uncommitted changes, and only functions whose hash still matches what
+was validated. Helpers the model copied unchanged from the module are dropped, not duplicated.
+Two caveats: `unique_in_order` was checked on a single recorded input (plus 6 edge values and 300
+generated ones), and this is testing, not proof.
+
+Building it found a privacy leak in `rit optimize`: edge-value inputs replace one argument of a
+recorded input and keep the others, and failure feedback hid only `recorded` origins. A repair
+prompt to a remote model could therefore carry recorded values without `--share-inputs`. Edge-value
+failures are now described without their arguments.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
@@ -842,6 +887,8 @@ natives is what we have not found elsewhere.
    ~0.04 s of 16.9 s on datatrove; the blocking calls run on every call).
    ~~Generator helpers~~ **measured, not worth building** (§4.12: hand-written upper bound on
    NLTK BLEU saves 0.06–0.16 s).
+   ~~Optimized-Python strategy~~ **built as `rit suggest`** (§4.13: 7 of 13 functions, 1.4×–1013×
+   in plain CPython, `--apply` for project files).
    ~~Methods of simple classes~~ **measured, not worth building** (§4.7: the blocker is object
    state and callbacks, not the method form). Next in that direction: an **optimized-Python
    strategy** (algorithm and data-structure changes kept in Python, no type restrictions), and

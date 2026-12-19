@@ -1,0 +1,187 @@
+"""`rit suggest`: faster pure-Python versions of optimised functions, checked against the original."""
+
+import json
+
+from conftest import REPO, rit
+
+from rust_in_time import cache
+from rust_in_time.optimizer import _failure_feedback
+
+SIEVE = """import math
+
+
+def count_primes(limit):
+    if limit < 3:
+        return 0
+    sieve = bytearray([1]) * limit
+    sieve[0] = sieve[1] = 0
+    for i in range(2, math.isqrt(limit - 1) + 1):
+        if sieve[i]:
+            sieve[i * i::i] = bytes(len(range(i * i, limit, i)))
+    return sum(sieve)
+"""
+
+# Off by one: counts primes <= limit instead of < limit.
+WRONG = SIEVE.replace("bytearray([1]) * limit", "bytearray([1]) * (limit + 1)").replace(
+    "range(i * i, limit, i)", "range(i * i, limit + 1, i)").replace("math.isqrt(limit - 1)", "math.isqrt(limit)")
+
+
+def _entry():
+    es = [m for m in cache.all_entries() if m["qualname"] == "count_primes" and m["status"] == "active"]
+    assert es
+    return es[0]
+
+
+def _suggest(manual, *extra):
+    return rit("suggest", str(REPO / "examples" / "primes.py"), "--provider", f"manual:{manual}",
+               "--only", "count_primes", *extra)
+
+
+def test_suggest_end_to_end(rit_home, tmp_path):
+    script = REPO / "examples" / "primes.py"
+    rit("profile", str(script), "20000")
+    rit("optimize", str(script), "--provider", f"manual:{REPO / 'examples' / 'manual'}", "--strategies", "literal")
+    e = _entry()
+    manual = tmp_path / "py"
+    manual.mkdir()
+
+    # A wrong suggestion is rejected (after one repair round) and reported as such.
+    (manual / "count_primes.py").write_text(WRONG)
+    out = _suggest(manual, "--retry").stdout
+    s = json.loads((cache.entry_dir(e["key"]) / "suggestion.json").read_text())
+    assert s["status"] == "incorrect" and len(s["attempts"]) == 2, s
+    assert "no suggestion passed the checks" in out
+
+    # A model that declines.
+    (manual / "count_primes.py").write_text("NO_PYTHON_IMPROVEMENT the work is per-number arithmetic.\n")
+    out = _suggest(manual, "--retry").stdout
+    assert "only compilation helps: the work is per-number arithmetic." in out
+
+    # A correct sieve: checked, timed, reported with a diff against the original source.
+    (manual / "count_primes.py").write_text(SIEVE)
+    out = _suggest(manual, "--retry").stdout
+    s = json.loads((cache.entry_dir(e["key"]) / "suggestion.json").read_text())
+    assert s["status"] == "improved", s
+    c = s["check"]
+    assert c["counts"]["recorded"] >= 1 and c["counts"]["edge"] >= 5 and c["counts"]["hypothesis"] > 50, c
+    assert c["bench"]["speedup"] > 5, c["bench"]
+    assert "## `count_primes`:" in out and "-    for k in range(limit):" in out and "+    sieve = " in out
+    assert "testing, not proof" in out
+
+    # Cached: answered again without asking the provider (its file is gone).
+    (manual / "count_primes.py").unlink()
+    assert "## `count_primes`:" in _suggest(manual).stdout
+
+
+def test_failure_feedback_keeps_recorded_values_private():
+    """Edge-value inputs keep the other arguments of a recorded input: never shown unless shared."""
+    res = {"failures": [
+        {"origin": "recorded", "what": "result differs", "args_repr": "[SECRET1]", "expected": "1", "got": "2"},
+        {"origin": "edge", "what": "result differs", "args_repr": "[SECRET2, 0]", "expected": "1", "got": "2"},
+        {"origin": "hypothesis", "what": "result differs", "args_repr": "[7, 0]", "expected": "1", "got": "2"},
+    ]}
+    fb = _failure_feedback(res, share_inputs=False)
+    assert "SECRET" not in fb and "[7, 0]" in fb
+    assert "an edge value combined with a recorded input" in fb
+    assert "SECRET2" in _failure_feedback(res, share_inputs=True)
+
+
+def _git(d, *args):
+    import subprocess
+
+    subprocess.run(["git", "-C", str(d), *args], check=True, capture_output=True,
+                   env={"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                        "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"})
+
+
+def test_apply_writes_only_clean_validated_project_files(rit_home, tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    shutil.copy(REPO / "examples" / "primes.py", proj / "primes.py")
+    _git(proj, "init", "-q")
+    _git(proj, "add", "primes.py")
+    _git(proj, "commit", "-q", "-m", "init")
+    script = proj / "primes.py"
+    rit("profile", str(script), "20000", cwd=proj)
+    rit("optimize", str(script), "--provider", f"manual:{REPO / 'examples' / 'manual'}", "--strategies", "literal",
+        cwd=proj)
+    manual = tmp_path / "py"
+    manual.mkdir()
+    (manual / "count_primes.py").write_text(SIEVE)
+    expected = subprocess.run([sys.executable, str(script), "20000"], capture_output=True, text=True).stdout
+
+    def suggest(*extra):
+        return rit("suggest", str(script), "--provider", f"manual:{manual}", "--only", "count_primes", "--apply",
+                   *extra, cwd=proj).stdout
+
+    # Uncommitted changes elsewhere in the file: refused.
+    original = script.read_text()
+    script.write_text(original + "\n# local edit\n")
+    assert "not applied" in suggest() and "uncommitted changes" in script.read_text() + suggest()
+    assert script.read_text() == original + "\n# local edit\n"
+    script.write_text(original)
+
+    # A threshold above the measured speedup: reported, not applied.
+    out = suggest("--min-speedup", "1e9")
+    assert script.read_text() == original and "## Applied" not in out
+
+    # Clean and fast enough: written, still correct, and it runs.
+    out = suggest("--min-speedup", "2")
+    new = script.read_text()
+    assert "## Applied" in out and "written to" in out, out
+    assert "import math\n" in new and "sieve = bytearray" in new and "def is_prime(n):" in new
+    assert new.index("import math") < new.index("def is_prime")  # imports go with the module's imports
+    assert subprocess.run([sys.executable, str(script), "20000"], capture_output=True, text=True).stdout == expected
+
+    # The function no longer matches what was validated: refused.
+    _git(proj, "commit", "-q", "-am", "applied")
+    assert "changed since it was validated" in suggest()
+
+
+def test_patch_source_rules():
+    from rust_in_time.candidates import node_hash
+    from rust_in_time.suggest import is_local, patch_source
+
+    src = '"""Doc."""\nimport os\n\nTABLE = 3\n\n\ndef f(x):\n    return x + TABLE\n\n\ndef main():\n    print(f(1))\n'
+    import ast
+
+    h = node_hash(next(n for n in ast.parse(src).body if getattr(n, "name", "") == "f"))
+    new, why = patch_source(src, "f", h, "import os\nimport math\n\n\ndef _g(x):\n    return x\n\n\n"
+                                         "def f(x):\n    return _g(x) + TABLE\n")
+    assert why == "" and new.count("import os") == 1
+    assert new.index("import math") < new.index("TABLE = 3") < new.index("def _g") < new.index("def f(x)")
+    assert "def main():" in new
+    assert patch_source(src, "f", "stale", "def f(x):\n    return x\n") == (None, "f() changed since it was validated")
+    assert "already used" in patch_source(src, "f", h, "def main():\n    pass\n\n\ndef f(x):\n    return x\n")[1]
+    assert "rebind" in patch_source(src, "f", h, "import os.path as TABLE\n\n\ndef f(x):\n    return x\n")[1]
+    import sys
+
+    assert is_local(__file__) and not is_local(sys.modules["json"].__file__)
+
+
+def test_third_party_entries_are_upstream_not_rewritten(monkeypatch):
+    """An active entry in an installed package (stdlib here) is never sent to the model: it is listed
+    as an upstream bottleneck, served natively."""
+    import json as json_mod
+
+    from rust_in_time import suggest
+    from rust_in_time.providers import Provider
+
+    class Refuses(Provider):
+        name = "refuses"
+
+        def generate(self, system, prompt, *, context):
+            raise AssertionError("a third-party function was sent to the model")
+
+    third = {"key": "k1", "qualname": "dumps", "file": json_mod.__file__, "status": "active", "speedup": 3.0,
+             "backend": "rust"}
+    monkeypatch.setattr(suggest.cache, "all_entries", lambda: [third])
+    monkeypatch.setattr("rust_in_time.providers.get_provider", lambda spec: Refuses())
+    md = suggest.run(None, suggest.Options(provider="refuses"))
+    assert "No function of the project itself" in md
+    assert "## Upstream bottlenecks" in md and "| `dumps` | `json/__init__.py` |" in md
+    assert "served natively by RiT (3.0×, rust)" in md
