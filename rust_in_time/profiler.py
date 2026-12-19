@@ -19,6 +19,7 @@ import time
 import types
 from pathlib import Path
 
+from .candidates import is_wait
 from .config import settings, sha256
 from .recorder import Recorder
 from .rtypes import encode
@@ -120,6 +121,7 @@ class Profile:
             "types_recorded": self.types_enabled,
             "python_tottime": python_tt,
             "native_tottime": native_tt,
+            "wait_tottime": sum(r["tottime"] for r in native_entries if is_wait(r["name"])),
             "python_share": python_tt / tot if tot else 0.0,
             "functions": funcs,
             "native_top": native_entries[:25],

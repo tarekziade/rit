@@ -20,6 +20,7 @@ optimisation must still pass differential testing and benchmarking.
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -51,6 +52,30 @@ FORBIDDEN_NODES = (
     ast.Import, ast.ImportFrom, ast.Starred, ast.Set, ast.SetComp, ast.NamedExpr, ast.Assert,
     ast.Match, ast.TryStar,
 )
+# Native entries that block the process (waiting on a child, a lock, a socket, a timer). Their
+# self time is idle, not work: counting it would make every unit look cold next to it.
+_WAIT_RE = re.compile(r"of 'select\.(e?poll|kqueue|devpoll)' objects|built-in method select\.select|"
+                      r"of '_thread\.(lock|RLock)' objects>|method 'acquire' of|built-in method time\.sleep|"
+                      r"built-in method posix\.(waitpid|wait|wait3|wait4|waitid)\b|"
+                      r"method '(recv|recv_into|accept|control)' of '_socket\.socket' objects|"
+                      r"of 'selectors\.|_winapi\.WaitFor")
+
+
+def is_wait(name: str) -> bool:
+    """True for a native profile entry that blocks rather than computes."""
+    return bool(_WAIT_RE.search(name))
+
+
+def busy_time(profile: dict) -> float:
+    """Profiled self time minus time spent blocked in native waits: the denominator of the
+    hotness threshold. Profiles written before ``wait_tottime`` existed fall back to the native
+    entries they kept (the large waits are always among them)."""
+    wait = profile.get("wait_tottime")
+    if wait is None:
+        wait = sum(r["tottime"] for r in profile.get("native_top", []) if is_wait(r["name"]))
+    return max(0.0, profile.get("python_tottime", 0) + profile.get("native_tottime", 0) - wait)
+
+
 # Expressions that are guaranteed to produce a new, unaliased object.
 _FRESH_CALLS = {"list", "dict", "sorted", "tuple", "str", "int", "float", "range", "len", "sum", "abs",
                 "min", "max", "bool", "round", "ord", "chr", "zip", "enumerate", "reversed", "divmod", "pow"}
@@ -652,7 +677,7 @@ def select_candidates(profile: dict, s: Settings, limit: int = 40, provider: str
                       n_strategies: int = 2, only: list | None = None) -> list[Candidate]:
     """`only`: qualnames explicitly requested by the user; they bypass the hotness
     filters (but are still analysed for eligibility)."""
-    total = profile.get("python_tottime", 0) + profile.get("native_tottime", 0)
+    total = busy_time(profile)
     per = strategy_cost(provider)
     only = set(only or ())
     out = []

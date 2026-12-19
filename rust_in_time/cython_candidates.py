@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass, field
 from . import rtypes
 from .candidates import (
     ALLOWED_BUILTINS, EXCEPTIONS, MATH_ATTRS, MUTATING_METHODS, PURE_METHODS, ModuleFacts, _Checker, _has_cycle,
-    module_facts, node_hash,
+    busy_time, module_facts, node_hash,
 )
 from .config import Settings, sha256, stable_json
 
@@ -45,6 +45,11 @@ METHODS = PURE_METHODS | {
     "start", "end", "span",
     # numbers
     "bit_length", "bit_count", "is_integer", "conjugate", "hex", "as_integer_ratio",
+}
+# Mutators beyond the Rust backend's list/dict ones (sets, deques, dicts): allowed only on fresh locals.
+CY_MUTATING_METHODS = MUTATING_METHODS | {
+    "add", "discard", "difference_update", "intersection_update", "symmetric_difference_update",
+    "appendleft", "extendleft", "popleft", "rotate", "popitem",
 }
 PURE_MODULE_FUNCS = {
     "math": MATH_ATTRS | {"prod", "fsum", "comb", "perm", "factorial", "lgamma", "log1p", "expm1", "dist",
@@ -124,6 +129,14 @@ class _CyChecker(_Checker):
                 if node.decorator_list:
                     self.reject("decorated nested function", node)
                 continue
+            if (isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load) and self.self_name
+                    and isinstance(node.value, ast.Name) and node.value.id == self.self_name
+                    and node.attr in self.methods):
+                p = self.parents.get(id(node))
+                if not (isinstance(p, ast.Call) and p.func is node):
+                    # Bound method used as a value (``map(self.filter, xs)``): the unit calls it, so
+                    # it is checked and bundled like a direct ``self.filter(x)`` call.
+                    self.method_deps.add(node.attr)
             if isinstance(node, FORBIDDEN):
                 self.reject(f"unsupported construct: {type(node).__name__}", node)
             elif isinstance(node, (ast.For, ast.While, ast.ListComp, ast.DictComp, ast.SetComp, ast.GeneratorExp)):
@@ -220,7 +233,7 @@ class _CyChecker(_Checker):
                     return
             if attr in METHODS:
                 return
-            if attr in MUTATING_METHODS:
+            if attr in CY_MUTATING_METHODS:
                 self._check_mutation_target(recv, node)
                 return
             self.reject(f"unsupported method '.{attr}()'", node)
@@ -805,7 +818,11 @@ def _trimmed_class(ly: _Layer, keep: set) -> str:
 def estimate(c: CyCandidate, s: Settings, per_strategy_cost: float) -> None:
     """Rough economics: the unit's inclusive time is native once installed (all callees are bundled
     or are builtins/pure stdlib calls, which stay in C)."""
-    removable = c.cumtime if c.eligible else c.tottime
+    # Inclusive time becomes native only when every callee is bundled or stays in C. A callable
+    # received or bound as a value is called back into Python: count only the unit's own time.
+    calls_back = any(w in ("calls a callable passed or bound as a value", "calls a computed callable")
+                     for w in c.warnings)
+    removable = c.cumtime if c.eligible and not calls_back else c.tottime
     est_speedup = 8.0 if c.has_loop else 1.5
     overhead = c.ncalls * 0.15e-6
     c.est_saving_per_run = max(0.0, removable * (1 - 1 / est_speedup) - overhead)
@@ -831,7 +848,7 @@ def _subclass_receivers(row: dict, min_share: float = 0.2, limit: int = 3) -> li
 def select_units(profile: dict, s: Settings, limit: int = 60, only: list | None = None,
                  per_strategy_cost: float = 85.0) -> list[CyCandidate]:
     """Analyse hot functions and methods; mark units subsumed by a selected outer unit."""
-    total = profile.get("python_tottime", 0) + profile.get("native_tottime", 0)
+    total = busy_time(profile)
     only = set(only or ())
     out, rows = [], {}
     fglobals: dict = {}

@@ -8,7 +8,7 @@ import statistics
 from pathlib import Path
 
 from . import cache
-from .candidates import select_candidates
+from .candidates import busy_time, select_candidates
 from .config import settings
 from .profiler import load_profile
 
@@ -26,6 +26,10 @@ def report(pd: Path) -> str:
     out.append(f"Target: {t.get('arg0') or t.get('path') or '-m ' + t.get('module', '')}")
     out.append(f"Profiled wall time: {prof['wall_time']:.3f}s | profiled self-time: Python "
                f"{prof['python_tottime']:.3f}s ({prof['python_share']:.0%}), native {prof['native_tottime']:.3f}s")
+    wait = prof["native_tottime"] + prof["python_tottime"] - busy_time(prof)
+    if wait > 0.01:
+        out.append(f"  of which {wait:.3f}s blocked in native waits (poll, locks, sleep): left out of the "
+                   "hotness threshold")
     out.append("")
     out.append("Top native (C/C++/Rust extension) entries by self time:")
     for r in prof["native_top"][:5]:
