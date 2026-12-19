@@ -455,10 +455,20 @@ def _class_bindings(cls: ast.ClassDef) -> dict:
             out[item.name] = item
         elif isinstance(item, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
             for t in (item.targets if isinstance(item, ast.Assign) else [item.target]):
-                for n in ast.walk(t):
-                    if isinstance(n, ast.Name):
-                        out[n.id] = item
+                for n in _bound_names(t):
+                    out[n] = item
     return out
+
+
+def _bound_names(target: ast.expr):
+    """Names an assignment target binds: ``f.__doc__ = ...`` or ``d[k] = ...`` bind none."""
+    if isinstance(target, ast.Name):
+        yield target.id
+    elif isinstance(target, (ast.Tuple, ast.List)):
+        for e in target.elts:
+            yield from _bound_names(e)
+    elif isinstance(target, ast.Starred):
+        yield from _bound_names(target.value)
 
 
 @dataclass
@@ -635,6 +645,9 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
         if todo_m:
             name = todo_m.pop()
             if name in seen_m:
+                continue
+            if name not in methods:  # rebound in the class body after its def
+                c.reasons.append(f"{name}() is rebound in the class body")
                 continue
             li, m = methods[name]
             lf, cs, fresh, imps = ctx(layers[li].facts)

@@ -116,3 +116,20 @@ def test_report_verdict_covers_both_backends():
         "rejected: calls self.tok()"
     assert _verdict(cand(False, ["methods unsupported"]), []) == "rejected: methods unsupported"
     assert _verdict(None, []) == "below threshold"
+
+
+def test_class_bindings_ignore_attribute_targets():
+    import ast
+
+    from rust_in_time.cython_candidates import _class_bindings
+
+    cls = ast.parse(
+        "class P:\n"
+        "    def save(self, o):\n        return o\n"
+        "    save.__doc__ = 'doc'\n"
+        "    table[1] = 2\n"
+        "    a, (b, *c) = 1, (2, 3)\n"
+    ).body[0]
+    b = _class_bindings(cls)
+    assert isinstance(b["save"], ast.FunctionDef)
+    assert {"a", "b", "c"} <= set(b) and "table" not in b
