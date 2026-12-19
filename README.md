@@ -126,6 +126,10 @@ validation. Installed packages, `.venv/` and the standard library are never rewr
 functions are never sent to the model: they are listed as **upstream bottlenecks**, with RiT's
 verdict on each, since native hot-swapping already serves them. Testing is not proof: review the diffs.
 
+**Step-by-step demo on a real project:** [docs/demo-hf-docsearch.md](docs/demo-hf-docsearch.md)
+profiles, optimises and then `rit suggest --apply`s a pure-Python embedder, with every command and
+check (33.7 s → 28.1 s in plain Python, identical output on 19,300 sections, $0.14 in model calls).
+
 ## How it works
 
 See [docs/architecture.md](docs/architecture.md). In short:

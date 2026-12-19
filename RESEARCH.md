@@ -751,6 +751,25 @@ was validated. Helpers the model copied unchanged from the module are dropped, n
 Two caveats: `unique_in_order` was checked on a single recorded input (plus 6 edge values and 300
 generated ones), and this is testing, not proof.
 
+**On a real project** (hf-docsearch's pure-Python embedder, 19,300 docs sections;
+[docs/demo-hf-docsearch.md](docs/demo-hf-docsearch.md)): `rit optimize` made `_words` (the
+tokenizer's text splitting, with three helpers) native in Cython at 9.0×, and the run went from
+33.7 s to 27.3 s. `rit suggest` then found a 2.9× plain-Python version: classify each *distinct*
+character once and let `str.translate` do the per-character work. Applied, plain Python takes
+28.1 s, about 90% of the native gain. The vectors of all 19,300 sections are byte-identical, the
+project's 24 tests pass, and old and new `_words` agree on every section and on 15 adversarial
+Unicode strings. After the rewrite, compiling `_words` is no longer worth it. The remaining 88%
+of profiled Python time is `Model.embed`, out of reach of both: its receiver holds a 30 MB table,
+over the 2 MiB recording limit, so no call can be recorded to validate against, and `rit suggest`
+skips methods.
+
+That run found three gaps, all fixed. `rit suggest` covered only Rust entries, so it skipped the
+Cython unit that won; it now checks Cython function units over plain data in their real module,
+so relative imports and module helpers resolve. The purity checker treated `words, cur = [], []`
+as an unknown binding and rejected `_words` for mutating `words`; tuple assignments of fresh
+containers are now fresh. And the upstream table listed stdlib functions at 0.000 s; rows below
+1% of the profiled Python time are dropped.
+
 Building it found a privacy leak in `rit optimize`: edge-value inputs replace one argument of a
 recorded input and keep the others, and failure feedback hid only `recorded` origins. A repair
 prompt to a remote model could therefore carry recorded values without `--share-inputs`. Edge-value

@@ -1,0 +1,271 @@
+# Demo: RiT on a real project, step by step
+
+This walks through RiT on [hf-docsearch](https://github.com/tarekziade/hf-docsearch), a search
+tool for the Hugging Face docs whose hot code is its own, plain Python. Every command and number
+below comes from one recorded run (macOS arm64, CPython 3.13, December 2026). Your timings will
+differ, but the steps and checks are the same.
+
+The slow part is hf-docsearch's dependency-free embedder. It turns a docs section into a vector
+with a BERT-style tokenizer and a 30 MB lookup table, all in pure Python, so that search by
+meaning works without numpy. Without numpy the tool embeds only queries, because embedding every
+section is too slow. That is the workload here: embed all 19,300 sections of a local index.
+
+| embedding 19,300 sections | time | output |
+|---|---|---|
+| plain Python | 33.7 s | sha256 `17e1a2003a0cdc03` |
+| `rit run`: RiT's native `_words` swapped in (Cython, 9.0× per call) | 27.3 s | identical |
+| plain Python after `rit suggest --apply` (2.9× per call, no native code) | 28.1 s | identical |
+
+The Python rewrite RiT suggested gets about 90% of what the native code gave, and you keep it as
+ordinary Python. Model calls cost $0.14 in total.
+
+## 0. Setup
+
+You need RiT installed (see the [README](../README.md)), with Cython, and an LLM provider; this
+run used `claude`. Then a clone of hf-docsearch with a docs index:
+
+```bash
+git clone https://github.com/tarekziade/hf-docsearch && cd hf-docsearch
+hf docsearch index --lib transformers,trl,peft   # this run: transformers 5.27.0, trl 1.20.0, peft 0.22.0 + Hub docs
+mkdir -p bench && cp ../rit/docs/demo/embed_sections.py bench/
+git add bench && git commit -m "bench: pure-Python section embedding"
+```
+
+[`embed_sections.py`](demo/embed_sections.py) reads the indexed sections and embeds them with
+hf-docsearch's own code, timing only the embedding. It prints a hash of all the vectors, so any
+change in behaviour shows up as a different hash:
+
+```python
+m = embed.model()
+t0 = time.perf_counter()
+recs = [embed.quantize(v) if (v := m.embed(t)) else b"" for t in texts]
+dt = time.perf_counter() - t0
+```
+
+Commit before going further: `rit suggest --apply` only edits files tracked by git with no
+uncommitted changes, so that every change shows in `git diff`.
+
+## 1. Baseline
+
+```console
+$ python bench/embed_sections.py
+19300 sections, 19300 vectors, sha256 17e1a2003a0cdc03
+embed seconds 33.73 (1.75 ms/section)
+```
+
+Three runs: 33.7, 33.2 and 34.0 s.
+
+## 2. Profile: where does the time go?
+
+```console
+$ rit profile bench/embed_sections.py
+[rit] profiled in 52.54s: Python 84% / native 16% of profiled time, 150 hot functions (102 with runtime types)
+$ rit report bench/embed_sections.py
+      self     incl     calls  function                  verdict
+    26.760   48.893     19300  Model.embed               ELIGIBLE (Cython) est. save 42.778s/run, break-even ~2 runs
+     4.530   11.550     19300  _normalize                eligible (Cython) but not worth it (est. save 10.1033s/run)
+     3.624    5.251  15140389  _is_punct                 eligible (Cython) but not worth it (est. save 0.0000s/run)
+     2.454    2.454  15140405  _is_cjk                   eligible (Rust) but not worth it (est. save 0.0000s/run)
+     2.396   20.271     19300  _words                    ELIGIBLE (Cython) est. save 17.734s/run, break-even ~5 runs
+     0.874   21.766     19300  Tokenizer.encode          rejected: in _word(): decorated function or method
+     0.312    2.606     19300  quantize                  rejected: call to unsupported function 'array' (line 213)
+```
+
+The profiler slows call-heavy code down, so the run takes 52 s instead of 34 s; what matters is
+the split. Two places hold the time:
+
+- **`Model.embed`**: summing one 256-float row of the table per token, in a Python list
+  comprehension. It is a method, and its `self` holds the 30 MB table.
+- **`_words`**, which splits text into words, and its helpers `_normalize`, `_is_punct` and
+  `_is_cjk`: about 20 s together, calling `unicodedata.category` and `ord` for every character,
+  in three passes.
+
+Helpers that are "not worth it" on their own are compiled inside the function that calls them,
+so `_words` covers all four. `Tokenizer.encode` is out because `_word` is wrapped in `lru_cache`.
+
+## 3. Optimize: native code, validated
+
+```console
+$ rit optimize bench/embed_sections.py --provider claude --allow-remote
+[rit] cython: 11 functions/methods analysed, 5 pure, 2 selected for the Cython-only path
+[rit] Model.embed: no picklable recorded inputs; cannot validate, skipping
+[rit] _words(str) -> list[str]: synthesising [cython, function]
+[rit]   cython#1: correct; speedup 9.01x (native fraction 100%)
+[rit] _words: ACTIVE (cython, 9.01x, 21s synthesis, $0.068)
+```
+
+The model wrote a Cython version of `_words` and its helpers. Before installing it, RiT checked
+it against the Python original in a sandbox on 440 inputs: the 24 recorded during profiling, 16
+edge values and 400 generated by Hypothesis. It was 9.0× faster per call.
+
+`Model.embed` was skipped. To validate a method, RiT must record real calls, `self` included,
+and RiT records at most 2 MiB per call. A `Model` holds the 30 MB table, so no call could be
+recorded and nothing could be checked. RiT does not install code it could not check.
+
+## 4. Run with the native code
+
+```console
+$ rit run bench/embed_sections.py
+19300 sections, 19300 vectors, sha256 17e1a2003a0cdc03
+embed seconds 27.31 (1.42 ms/section)
+```
+
+Same hash, 33.7 s → 27.3 s. Your source is unchanged: the native `_words` is installed at import
+time and falls back to the Python one whenever a call looks different from what was validated.
+
+## 5. Suggest: can the speedup come back to Python?
+
+A 9× native speedup can come from compiling, or from doing less work. Only the second kind can be
+written in Python. `rit suggest` asks the model, for each optimised function of *your project*,
+whether the native version's speedup carries back to plain Python, and then checks the answer the
+way the native code was checked:
+
+```console
+$ rit suggest bench/embed_sections.py --provider claude --allow-remote --out suggest.md
+[rit] _words: reviewing with claude
+[rit]   _words: improved (2.93x in Python)
+```
+
+From `suggest.md`:
+
+> | function | Python speedup | native speedup | checked inputs |
+> |---|---|---|---|
+> | `_words` (embed.py:80) | **2.9×** | 9.0× (cython) | 24 recorded, 16 edge, 300 generated |
+>
+> Timed on 12 recorded inputs: 0.839 ms → 0.286 ms, 1.9×–4.1× per input.
+>
+> The original calls `unicodedata.category` and runs a Python-level branch on every character,
+> three separate times. The new version classifies each distinct character once, and the
+> per-character work moves into C builtins: `str.translate`, `lower`, `normalize` and `split`.
+
+The suggested code (the report shows it as a diff against the original):
+
+```python
+def _words(text: str) -> list[str]:
+    category = unicodedata.category
+
+    def _is_cjk(cp: int) -> bool:
+        return (
+            0x4E00 <= cp <= 0x9FFF or 0x3400 <= cp <= 0x4DBF or 0x20000 <= cp <= 0x2A6DF
+            or 0x2A700 <= cp <= 0x2B73F or 0x2B740 <= cp <= 0x2B81F or 0x2B820 <= cp <= 0x2CEAF
+            or 0xF900 <= cp <= 0xFAFF or 0x2F800 <= cp <= 0x2FA1F
+        )
+
+    # Stage 1 of _normalize: classify each *distinct* character once, then apply via str.translate.
+    table = {}
+    for ch in set(text):
+        cp = ord(ch)
+        if cp == 0 or cp == 0xFFFD:
+            table[cp] = None
+            continue
+        cat = category(ch)
+        if ch in "\t\n\r" or cat == "Zs":
+            table[cp] = " "
+        elif cat in ("Cc", "Cf"):
+            table[cp] = None
+        elif _is_cjk(cp):
+            table[cp] = f" {ch} "
+    t = text.translate(table).lower()
+
+    # Stage 2 of _normalize: NFD and drop combining marks (identity for ASCII).
+    if not t.isascii():
+        t = unicodedata.normalize("NFD", t)
+        mn = {ord(ch): None for ch in set(t) if category(ch) == "Mn"}
+        if mn:
+            t = t.translate(mn)
+
+    # Tokenize: isolate every punctuation char with spaces, then split on " ".
+    punct = {}
+    for ch in set(t):
+        cp = ord(ch)
+        if (33 <= cp <= 47 or 58 <= cp <= 64 or 91 <= cp <= 96 or 123 <= cp <= 126
+                or category(ch).startswith("P")):
+            punct[cp] = f" {ch} "
+    if punct:
+        t = t.translate(punct)
+    return [w for w in t.split(" ") if w]
+```
+
+This is an algorithmic idea, not a compiler trick. A section has thousands of characters but only
+a few dozen distinct ones, so classify each distinct character once, then let `str.translate` do
+the per-character work in C.
+
+The report ends with **upstream bottlenecks**: hot functions in installed packages and the
+standard library, which `rit suggest` never sends to the model or edits. Here there are none,
+because hf-docsearch has no dependencies on this path.
+
+## 6. Review before applying
+
+RiT's checks are testing, not proof, so the diff is yours to review. Three things stood out here:
+
+- **It is a faithful port.** The tokenizer splits on `" "` only, not on all whitespace, so a
+  character like U+2028 stays inside a word, as in the original. A tidier `str.split()` would
+  also split there.
+- **It leaves dead code.** `_normalize` and `_is_punct` are no longer called, and `_is_cjk` is
+  now defined twice. `--apply` replaces only the function, so tidying the rest is up to you.
+- **Behaviour on your real data** is worth one more check: old and new `_words` gave the same
+  words on every one of the 19,300 sections, and on strings chosen to break it (`İstanbul ǅ ﬁ Ⅻ`,
+  combining accents, CJK, zero-width characters, full-width punctuation, emoji, BOMs).
+
+```python
+# compare.py: old (from git) against new, on every section; run with PYTHONPATH=src:bench
+import importlib.util, subprocess, sys
+src = subprocess.run(["git", "show", "HEAD:src/hf_docsearch/embed.py"], capture_output=True, text=True).stdout
+open("/tmp/embed_old.py", "w").write(src.replace("from . import net", "net = None"))
+spec = importlib.util.spec_from_file_location("embed_old", "/tmp/embed_old.py")
+old = importlib.util.module_from_spec(spec); spec.loader.exec_module(old)
+from hf_docsearch import embed as new
+import embed_sections
+texts = embed_sections.sections(20000)
+print(sum(old._words(t) != new._words(t) for t in texts), "differences")
+```
+
+## 7. Apply
+
+```console
+$ rit suggest bench/embed_sections.py --provider claude --allow-remote --min-speedup 1.25 --apply
+[rit] _words: cached review
+[rit]   _words: improved (2.93x in Python)
+[rit] applied _words (2.93x) to src/hf_docsearch/embed.py
+$ git diff --stat
+ src/hf_docsearch/embed.py | 58 ++++++++++++++++++++++++++++++++++-------------
+$ python -m pytest -q tests
+24 passed
+$ python bench/embed_sections.py
+19300 sections, 19300 vectors, sha256 17e1a2003a0cdc03
+embed seconds 28.09 (1.46 ms/section)
+```
+
+The suggestion came from the cache, so this step made no model call. `--apply` writes only
+suggestions at or above `--min-speedup`, only into files of your project, and only when the
+function is unchanged since it was checked. The project's own tests pass, the hash is identical,
+and plain Python now takes 28.1 s instead of 33.7 s. Undo with `git checkout -- src/hf_docsearch/embed.py`.
+
+## 8. What is left
+
+Run the loop again on the new code:
+
+```console
+$ rit profile bench/embed_sections.py && rit report bench/embed_sections.py
+    25.779   29.191     19300  Model.embed   ELIGIBLE (Cython) est. save 25.539s/run, break-even ~3 runs
+     0.668    1.769     19300  _words        eligible (Cython) but not worth it (est. save 0.5813s/run)
+$ rit optimize bench/embed_sections.py --provider claude --allow-remote
+[rit] Model.embed: no picklable recorded inputs; cannot validate, skipping
+```
+
+`_words` went from 20.3 s to 1.8 s under the profiler, and compiling it is no longer worth it:
+the Python fix took nearly all of the gain. What remains is `Model.embed`, and neither tool
+reaches it. `rit optimize` can't record its calls (step 3), and `rit suggest` does not cover
+methods yet. Fixing it is a human's job: sum the table rows with `array` slices or
+`memoryview` arithmetic instead of building a new list per token, or use the numpy path,
+which hf-docsearch already has.
+
+## Takeaways
+
+- Profiling a real program points at the two places that matter, and gives a reason for each
+  function it leaves alone.
+- Native code is installed only after it matches the original on hundreds of recorded and
+  generated inputs, and it falls back to Python on any surprise.
+- When the speedup is an idea rather than compilation, `rit suggest` gives it back as Python that
+  anyone can read, review and keep, with no native code at run time.
+- RiT says where it stops. Here it stops at a method whose state is too large to record.
