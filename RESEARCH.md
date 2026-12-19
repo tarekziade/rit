@@ -623,7 +623,7 @@ with it on/off give 1.90–2.05 s vs 2.05–2.07 s user CPU, about 0.1 s, consis
 prediction; the earlier "nothing" (three runs per state, 0.02 s apart) was within noise for a
 gain this size. Serving subclasses only when they override none of the unit's methods would have
 helped neither target: `CHRF` overrides exactly the hooks `Metric` calls. (2) Helpers from other
-modules were not bundled (now they are, above); NLTK BLEU still uses the `ngrams` generator. (3) Object units are
+modules were not bundled (now they are, above); NLTK BLEU still uses the `ngrams` generator (§4.12: not worth supporting). (3) Object units are
 validated on ≤ 12 recorded inputs plus ~400 generated ones, much less than §4.8's 430k; runtime
 shadow checks (1,631 in one stemmed ROUGE run) add evidence after installation.
 
@@ -678,6 +678,35 @@ The profile exposed three selection defects, now fixed:
 `rit report`'s per-function verdict column also ran the Rust checker only, showing Rust reasons
 (e.g. "Assert") for units the Cython backend accepts. It now follows `rit optimize`: Rust if
 eligible, else the Cython unit or its per-subclass specialisation, else the Cython reason.
+
+### 4.12 Generator helpers: an upper bound on NLTK BLEU (`benchmarks/ml/bleu_upper_bound/`)
+
+Both checkers reject `yield`, so a unit whose helper is a generator is out of reach. The narrow
+case worth supporting is a pure generator consumed whole inside the unit, e.g.
+`Counter(ngrams(tokens, n))`: the native code could build the sequence directly, and nothing
+outside the unit ever sees a generator, so fallback and validation stay as they are. NLTK BLEU is
+that case. Profiling NLTK `corpus_bleu` alone on the §4.10 inputs (3,000 CNN/DailyMail Lead-3
+hypotheses) finds one blocked unit, `modified_precision`, but `yield` is not its only blocker:
+`ngrams` also takes `**kwargs` (forwarded to `pad_sequence`), and the result is
+`Fraction(..., _normalize=False)`.
+
+Before building anything, we measured the ceiling: a hand-written Cython `modified_precision`
+(n-grams inlined as a list of tuples) swapped into NLTK, 7 interleaved runs per side, three times.
+
+| | `corpus_bleu` median | speedup | saved per run |
+|---|---|---|---|
+| plain NLTK | 0.25–0.42 s | | |
+| hand-written Cython | 0.17–0.26 s | 1.34–1.63× | 0.06–0.16 s |
+
+BLEU is identical and all 12,000 per-call results match. What remains is `Counter` and tuple
+construction, already C in CPython (the §4.10 chrF lesson again). **Decision: do not build
+generator-helper support;** the best case saves 0.06–0.16 s of a ~1.2 s run.
+
+A trap for validators: NLTK's `Fraction` subclass compares unnormalised fractions wrongly
+(`Fraction(2, 4, _normalize=False) == Fraction(2, 4, _normalize=False)` is `False`, because
+`__eq__` mixes the normalised and the original numerator). A first equivalence check reported
+5,997 false mismatches; comparing `(numerator, denominator)` gives 0. RiT's validators compare
+results with `==`, so an NLTK unit returning such a `Fraction` would be rejected even when correct.
 
 ## 5. Runtime interception: options evaluated
 
@@ -808,6 +837,8 @@ natives is what we have not found elsewhere.
 1. ~~A workload where Python overhead is eligible~~ **done** (§4.6: ROUGE, 2.48×).
    ~~Rare-branch side effects as fallback points~~ **measured, not worth building** (§4.11:
    ~0.04 s of 16.9 s on datatrove; the blocking calls run on every call).
+   ~~Generator helpers~~ **measured, not worth building** (§4.12: hand-written upper bound on
+   NLTK BLEU saves 0.06–0.16 s).
    ~~Methods of simple classes~~ **measured, not worth building** (§4.7: the blocker is object
    state and callbacks, not the method form). Next in that direction: an **optimized-Python
    strategy** (algorithm and data-structure changes kept in Python, no type restrictions), and
