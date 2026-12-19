@@ -775,6 +775,38 @@ recorded input and keep the others, and failure feedback hid only `recorded` ori
 prompt to a remote model could therefore carry recorded values without `--share-inputs`. Edge-value
 failures are now described without their arguments.
 
+### 4.14 A GPU-bound program: TRL fine-tuning, and what cProfile gets wrong with threads
+
+TRL's `SFTTrainer` on Qwen2.5-0.5B and `trl-lib/Capybara`, 30 steps on Apple MPS (2026-12-19):
+1,361 s and 1,987 s of wall time for 26 s and 6 s of user CPU (the first run also tokenises
+the dataset). Python is about 0.3% of a cached run, so RiT has nothing to remove, and
+`rit suggest` has nothing to review: the script defines no function. It now runs without a
+provider when no review needs a model.
+
+The profile was still misleading, for a reason that applies well beyond this program. In
+Python 3.12+, cProfile's monitoring callbacks fire on every thread but keep a single call
+stack. When other threads run Python, times are mixed across threads. A two-thread test makes
+it visible: a pure-Python loop on the main thread showed 0.06 s of self time alone, and 0.001 s
+next to a thread sleeping in a loop, whose `sleep` absorbed the rest. In TRL, gradient
+checkpointing's `unpack_hook` runs on PyTorch's autograd thread and showed 7–10 s of "self
+time" (26% of profiled Python). The recorder now notes the thread of each observed call:
+functions seen off the profiled thread are rejected with that reason, and the report warns
+when other threads ran Python. Seven did here. What it cannot do is correct the main thread's
+own rows. transformers' model-loading `__init__` (7 s of self time over 9 calls) overlaps the
+loader pool's threads and stays as reported, under that warning.
+
+Measured and dropped: a sampler for native work reached through operators (`a @ b`, tensor
+slots), which cProfile charges to the calling function. A sampling *thread* corrupts cProfile
+for the reason above. A `SIGALRM` timer handled in the profiled thread worked on
+single-threaded numpy code: it moved 0.27 of 0.28 s of a matmul loop out of Python self time,
+and left a pure-Python loop untouched over 8 runs. On TRL it moved 0.38 s, explained neither
+large row, and corrupted lock waits: `Event.wait` showed 2.7 s of self time against 0 s
+inclusive, because the signal interrupts lock waits and runs Python inside them. That doesn't pay for a signal handler in every profiled
+program.
+
+Profiling also crashed `rit report`: dill's `Pickler` class body has `save.__doc__ = ...`,
+which was read as rebinding `save()`. Attribute and subscript targets now bind no name.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
