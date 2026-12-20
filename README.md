@@ -28,7 +28,8 @@ Apple M5, CPython 3.13, Claude Opus 5.5. More in [docs/results.md](docs/results.
 | | result |
 |---|---|
 | pure-Python workloads (6) | **3.1×–35.9× end to end**, identical output; $0.09–$0.25 each |
-| ROUGE eval of CNN/DailyMail (`rouge_score`, unmodified) | **2.48× end to end**, identical scores; 2.8× with stemming |
+| libraries RiT was not developed against, `rit tune` with no hand-picked functions | textdistance **5.41×**, difflib **1.82×**, networkx **1.50×**, sqlparse 1.00×; identical output, $0.47 for the four |
+| ROUGE eval of CNN/DailyMail (`rouge_score`, unmodified) | **2.48× end to end**, identical scores; **2.89×** with stemming |
 | PyTorch and LLM generation | no gain: the time is in tensors, not Python (correctly rejected) |
 
 ## Install
