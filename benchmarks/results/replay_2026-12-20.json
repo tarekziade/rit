@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-20",
+  "protocol": "fresh RIT_HOME, RIT_FUTURE_RUNS=1000, rit tune with Claude, median of 3 interleaved runs",
+  "rouge_lead3_stemmer": {
+    "python_s": 15.73,
+    "rit_s": 5.45,
+    "speedup": 2.89,
+    "identical": true,
+    "usd": 0.684,
+    "natives": {
+      "_lcs_table": "rust literal 9.89x",
+      "lcs_ind": "rust optimized 18.38x",
+      "PorterStemmer.stem": "cython 9.16x",
+      "_union_lcs": "cython 17.34x",
+      "_create_ngrams": "cython 3.48x",
+      "lead3": "cython 24.96x (round 2)"
+    }
+  },
+  "datatrove_fineweb_local": {
+    "python_s": 49.01,
+    "rit_s": 45.31,
+    "speedup": 1.08,
+    "identical": true,
+    "usd": 0.222,
+    "natives": {
+      "word_shape": "rust optimized 3.27x (97998 of 353505 calls declined)",
+      "like_num": "cython 3.95x",
+      "find_all_duplicate": "cython 1.81x"
+    },
+    "skipped": {
+      "parse_list": "no picklable recorded inputs"
+    }
+  },
+  "multi_signature_hot_functions": {
+    "pure_python (7)": [],
+    "hf_docsearch": [],
+    "mt_eval": [
+      "Counter.__init__",
+      "Counter.update",
+      "re._compile"
+    ],
+    "rouge_lead3 --stemmer": [
+      "PorterStemmer._apply_rule_list (inside stem)"
+    ],
+    "datatrove": [
+      "get_list",
+      "StatusAndHeadersParser.parse",
+      "ArcWarcRecordLoader.parse_record_stream"
+    ]
+  }
+}

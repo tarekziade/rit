@@ -1076,6 +1076,28 @@ per-call speedups vary between runs with what the model writes (`find_longest_ma
 the first pass, 3.86× here). sqlparse shows the remaining limit: its time is spread over dozens of
 small methods that use `self` as a value or are generators, so one 1.34× function moves nothing.
 
+**Replaying the earlier benchmarks.** Profiling every earlier workload found hot functions with more
+than one signature in only two: ROUGE with stemming (`PorterStemmer._apply_rule_list`, three
+signatures, but it runs inside `PorterStemmer.stem`, compiled as one unit) and datatrove (`get_list`
+and warcio's record parsing, not selected). The seven pure-Python workloads and the hf-docsearch
+demo have none, so the merged signatures change nothing there. We replayed the two with `rit tune`,
+a fresh `RIT_HOME` and `RIT_FUTURE_RUNS=1000` (the benchmark protocol):
+
+| workload | Python | RiT | end to end | natives | cost |
+|---|---|---|---|---|---|
+| ROUGE-L of Lead-3 on CNN/DM, Porter stemming (11,490 articles) | 15.73 s | 5.45 s | **2.89×** | `_lcs_table` Rust (9.9×), `lcs_ind` Rust (18.4×), Cython `PorterStemmer.stem` (9.2×), `_union_lcs` (17.3×), `_create_ngrams` (3.5×); round 2: `lead3` (25.0×) | $0.68 |
+| datatrove FineWeb-style pipeline (local WARC sample) | 49.01 s | 45.31 s | **1.08×** | `word_shape` Rust (3.3×, 28% of calls declined), Cython `like_num` (3.95×), `find_all_duplicate` (1.81×) | $0.22 |
+
+Median of 3 interleaved runs, identical output (ROUGE scores; datatrove output hash). ROUGE was
+2.8× in §4.10 (20.5 s → 7.2 s on an older Python build); `rit tune` now also finds `_union_lcs`,
+`_create_ngrams` and, once those are native, the caller `lead3`. datatrove had no native before
+(§4.11): the measured synthesis cost now lets three of its spaCy and Gopher helpers through; its main
+blockers (`self.tokenizer()`, `self.tldextractor()`) are objects stored on `self`, not functions.
+
+The datatrove run also showed a `rit tune` bug: `parse_list`, skipped because its recorded inputs
+cannot be pickled, counted as a new rejection in every round, so tune never converged and profiled
+the 13-minute pipeline twice more for nothing. A skipped unit no longer counts.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |

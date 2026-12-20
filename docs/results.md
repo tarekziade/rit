@@ -10,7 +10,8 @@ data and methodology are in [RESEARCH.md](../RESEARCH.md).
 | agentic "optimized" vs literal translation | 56.3× vs 16.3× geomean per call; the agent replaced the algorithm in 7 of 13 functions |
 | vs mypyc (deterministic, observed types) | mypyc 2.5× geomean; literal Rust wins on 12/13 |
 | ROUGE eval of CNN/DailyMail (`datasets` + `rouge_score`, unmodified) | **2.48× end to end** (7.42 s → 3.00 s), identical scores; 2 natives found inside `rouge_score`; $0.15, break-even 15 runs |
-| same, with Porter stemming (hybrid backend) | **2.8× end to end** (20.5 s → 7.2 s), identical scores: Rust `_lcs_table`, Cython `lcs_ind`, Cython method `PorterStemmer.stem` (11.5×); $0.54 |
+| same, with Porter stemming (hybrid backend) | **2.89× end to end** (15.73 s → 5.45 s), identical scores: 6 natives incl. Cython method `PorterStemmer.stem` (9.2×) and, found by `rit tune` in round 2, the caller `lead3`; $0.68 (was 2.8× with 3 natives) |
+| datatrove FineWeb-style pipeline | **1.08× end to end** (49.0 s → 45.3 s), identical output: spaCy `word_shape`/`like_num`, Gopher `find_all_duplicate`; $0.22 (nothing eligible before) |
 | MT metrics (sacrebleu chrF++, NLTK BLEU / edit distance) | **1.6× user CPU**, identical output; NLTK `edit_distance` 61.7× (Cython; not Rust-eligible); $0.22 |
 | Rust vs safe Cython on the 13 functions | safe Cython reaches 0.81× of the best Rust (geomean); unrestricted Cython ties Rust but segfaulted once |
 | Transformers SmolLM2-135M | runs unmodified with identical tokens; one native inside the library (`import transformers` −57 ms); **generation speed unchanged** |
