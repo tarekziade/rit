@@ -48,3 +48,30 @@ def _profile_for(home, script):
         if str(script) in json.dumps(prof["target"]):
             return prof
     raise AssertionError(f"no profile for {script}")
+
+
+MAIN_CONST = textwrap.dedent('''
+    LIMIT = 7
+    try:
+        import not_a_module_for_rit as accel
+    except ImportError:
+        accel = None
+
+    def f(n):
+        s = 0
+        for i in range(n):
+            s += accel.g(i) if accel else i % LIMIT
+        return s
+
+    print(sum(f(2000) for _ in range(50)))
+''')
+
+
+def test_script_functions_record_module_globals(rit_home, tmp_path):
+    """Functions of the __main__ script outlive the run, so their module constants are recorded."""
+    script = tmp_path / "mainconst.py"
+    script.write_text(MAIN_CONST)
+    rit("profile", str(script))
+    row = next(r for r in _profile_for(rit_home, script)["functions"] if r["name"] == "f")
+    assert row["globals"]["LIMIT"] == {"value": 7, "kind": "const"}
+    assert row["globals"]["accel"]["kind"] == "const" and row["globals"]["accel"]["value"] is None

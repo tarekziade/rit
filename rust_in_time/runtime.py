@@ -635,6 +635,9 @@ def install_import_hook() -> None:
 # Launching targets
 # ---------------------------------------------------------------------------
 
+LAST_MAIN: list = []  # namespaces of the programs run in this process
+
+
 def run_script(path: str, args: list[str]) -> None:
     import builtins
     import types
@@ -650,6 +653,7 @@ def run_script(path: str, args: list[str]) -> None:
                           "__cached__": None})
     old_main = sys.modules.get("__main__")
     sys.modules["__main__"] = main
+    LAST_MAIN.append(main)  # keeps the script's functions alive for the profiler (module globals)
     try:
         exec(code, main.__dict__)
     finally:
@@ -665,7 +669,8 @@ def run_module(name: str, args: list[str]) -> None:
     mods = index().get("modules", {})
     if name in mods:
         install_import_hook()
-    runpy.run_module(name, run_name="__main__", alter_sys=True)
+    # runpy returns a copy of the module's globals: kept, so its functions outlive the run.
+    LAST_MAIN.append(runpy.run_module(name, run_name="__main__", alter_sys=True))
 
 
 def runtime_stats() -> list[dict]:
