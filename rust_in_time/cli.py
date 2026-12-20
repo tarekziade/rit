@@ -256,12 +256,13 @@ def cmd_tune(target: dict, args: list[str]) -> int:
         except (ConsentError, ProviderError) as e:
             log(str(e))
             return 2
+        rejected = [o for o in rep["rejected"] if not o.get("skipped")]
         history.append({"round": r, "profiled_wall": prof.get("wall_time"), "natives_installed": n_native, "python_share": prof.get("python_share"),
                         "new_active": [o["qualname"] for o in rep["optimized"]],
-                        "new_rejected": [o["qualname"] for o in rep["rejected"]], "seconds": rep["seconds"]})
-        log(f"tune round {r}: {len(rep['optimized'])} new active, {len(rep['rejected'])} rejected "
+                        "new_rejected": [o["qualname"] for o in rejected], "seconds": rep["seconds"]})
+        log(f"tune round {r}: {len(rep['optimized'])} new active, {len(rejected)} rejected "
             f"({rep['seconds']:.0f}s)")
-        if not rep["optimized"] and not rep["rejected"]:
+        if not rep["optimized"] and not rejected:
             log("tune: nothing new worth optimising; converged")
             break
     (pd / "tune.json").write_text(json.dumps(history, indent=1))

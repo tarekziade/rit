@@ -508,7 +508,10 @@ def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provide
                                               for x in (plain_samples or {}).get(u.fid, [])]
         if not blobs:
             log(f"{u.qualname}: no picklable recorded inputs; cannot validate, skipping")
-            report["rejected"].append({"qualname": u.qualname, "reason": "no picklable recorded inputs"})
+            # Not attempted (no cache entry): the next profile records the same inputs, so `rit tune`
+            # must not count it as progress.
+            report["rejected"].append({"qualname": u.qualname, "reason": "no picklable recorded inputs",
+                                       "skipped": True})
             continue
         material = u.key_material()
         key = cache.make_key(material)
