@@ -259,6 +259,19 @@ def _load_ext(e: dict):
     return mod
 
 
+def _tiers(e: dict) -> list[dict]:
+    """Entries to load for ``e``, innermost first. A size-tiered entry gives one per tier: the last
+    tier (no size limit) is innermost, and each outer tier declines inputs above its ``max_size``
+    to the one inside it. Tiers need ``set_max_size`` in every module; otherwise ``e`` alone."""
+    tiers = e.get("tiers")
+    if not tiers:
+        return [e]
+    out = [{**e, "so": t["so"], "modname": t["modname"], "so_sha256": t["so_sha256"],
+            "speedup": t.get("speedup", e.get("speedup")), "tier_max_size": t.get("max_size")}
+           for t in reversed(tiers)]
+    return out
+
+
 def shadow_policy(e: dict, s) -> tuple[int, int]:
     """(first, every): shadow a call every `every` calls so that the expected
     overhead (speedup / every) stays below the budget; shadow the first calls
@@ -292,13 +305,24 @@ def install(fn, keys):
             if problem:
                 log(f"not installing {e['qualname']}: {problem}")
                 continue
-            mod = _load_ext(e)
-            mod.set_fallback(current)
-            mod.set_comparator(strict_equal)
-            mod.set_event_handler(partial(_on_event, key, e["qualname"]))
-            mod.set_shadow(*shadow_policy(e, s))
-            current = mod.dispatch
-            ACTIVE.append((key, e["qualname"], mod))
+            try:
+                loaded = [(te, _load_ext(te)) for te in _tiers(e)]
+                if len(loaded) > 1 and not all(hasattr(m, "set_max_size") for _, m in loaded):
+                    raise RuntimeError("a tier module has no set_max_size")
+            except Exception as ex:  # noqa: BLE001 - a broken tier costs the tiers, not the entry
+                if not e.get("tiers"):
+                    raise
+                log(f"{e['qualname']}: size tiers unavailable ({ex}); using the single best candidate")
+                loaded = [(e, _load_ext(e))]
+            for te, mod in loaded:
+                mod.set_fallback(current)
+                mod.set_comparator(strict_equal)
+                mod.set_event_handler(partial(_on_event, key, e["qualname"]))
+                mod.set_shadow(*shadow_policy(te, s))
+                if te.get("tier_max_size") is not None:
+                    mod.set_max_size(te["tier_max_size"])
+                current = mod.dispatch
+                ACTIVE.append((key, e["qualname"], mod))
         if current is not fn:
             ORIGINALS[current] = fn
             register_compile_polyfill(current, fn)
@@ -608,6 +632,7 @@ def record_run(profile_dir: Path, mode: str, wall: float, exit_code: int) -> Non
             log(f"{st['qualname']}: {st['calls']} calls, {st['native_ok']} native, "
                 f"{st['guard_fallbacks']} guard fallbacks, {st['runtime_fallbacks']} runtime fallbacks, "
                 f"{st['panics']} panics, {st['shadow_checks']} shadow checks"
+                f"{', %d size declines' % st['size_declines'] if st.get('size_declines') else ''}"
                 f"{' (DEOPTIMISED)' if st['disabled'] else ''}")
 
 

@@ -150,7 +150,11 @@ See [docs/architecture.md](docs/architecture.md). In short:
 4. **Build** offline in a sandbox; **validate** in a separate sandboxed process: recorded-input
    replay, edge cases, Hypothesis, guard probes, purity/aliasing checks, N-version oracle
    (methods and object units: pickled recorded inputs, checked against the real original);
-   **benchmark** the full call path. Keep the fastest correct candidate above 1.2×.
+   **benchmark** the full call path. Keep the fastest correct candidate above 1.2×. When two
+   correct candidates win at different input sizes (a table DP on short inputs, a bit-parallel
+   algorithm on long ones), keep both as **size tiers**: the first declines inputs above a
+   measured threshold to the second before converting them, in native code. Sizes beyond the
+   recorded ones are judged on scaled-up inputs, which also cross-check the candidates.
 5. **Install** on later runs by wiring the native in at module load time (no source edits),
    with exact-type guards (for methods, `type(self) is Class`), fallback (a Rust panic or any
    Cython exception re-runs Python), cost-bounded shadow execution and persistent

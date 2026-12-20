@@ -27,11 +27,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import rtypes, sandbox
+from .transpiler import TECHNIQUES
 
 FORCED_DIRECTIVES = ["language_level=3", "binding=True", "boundscheck=True", "wraparound=True",
                      "overflowcheck=True", "initializedcheck=True", "cdivision=False", "embedsignature=False"]
 RESERVED = {"dispatch", "raw", "stats", "set_fallback", "set_comparator", "set_event_handler", "set_shadow",
-            "set_disabled", "set_owner"}
+            "set_disabled", "set_owner", "set_max_size"}
 
 SYSTEM_PROMPT = """You are the code-synthesis backend of Rust in Time, a runtime that replaces hot, pure Python code with native code.
 You write one Cython 3 source file (.pyx) defining a function `rit_impl` that must be observably equivalent to the given Python code for every input it can receive.
@@ -51,7 +52,8 @@ functions and cdef classes, and ordinary Python objects and calls."""
 COMMON_RULES = """Rules (CPython 3.13 is the specification):
 - Define `def rit_impl({params})` with exactly these positional parameters. Helper cdef functions, cdef
   classes and module-level constants are fine. Do not define names starting with `_rit` or named
-  dispatch, raw, stats, set_fallback, set_comparator, set_event_handler, set_shadow, set_disabled, set_owner.
+  dispatch, raw, stats, set_fallback, set_comparator, set_event_handler, set_shadow, set_disabled, set_owner,
+  set_max_size.
 - Fallback: if `rit_impl` raises ANY exception, the runtime re-runs the original Python code, which is
   always correct (it is pure) but slower. So you never need to reproduce Python's exceptions: raising
   (IndexError from a bounds check, OverflowError from a C integer, TypeError, ...) is how you decline an
@@ -75,7 +77,9 @@ STRATEGY = ("Strategy: OPTIMIZED. You are free to change the algorithm and data 
             "quadratic algorithm, precompute constant tables, avoid allocations, use C-typed loops) as long as "
             "the result is identical for EVERY possible input, including edge cases (empty inputs, negatives, "
             "zero, huge values, NaN/inf, non-ASCII text). Correctness beats speed: when unsure, stay literal. "
-            "The input profile describes typical calls; optimize for it but stay correct for all inputs.")
+            "The input profile describes typical calls; optimize for it but stay correct for all inputs.\n\n"
+            + TECHNIQUES.format(fallback="raise any exception; the runtime then re-runs the call in Python")
+            .replace("Vec<Vec<_>>", "nested lists").replace("u64 word", "64-bit word"))
 
 
 @dataclass
@@ -240,6 +244,7 @@ def dispatcher_source(params: list, defaults: dict, signature: list, owner_guard
     class given to ``set_owner`` (methods)."""
     plist = ", ".join(p + (f"={defaults[p]}" if p in defaults else "") for p in params)
     args = ", ".join(params)
+    argtuple = f"({args},)" if params else "()"
     guard: list = []
     ctr = [0]
     if owner_guard:
@@ -265,6 +270,23 @@ cdef long long _rit_mismatch = 0
 cdef long long _rit_first = 0
 cdef long long _rit_every = 0
 cdef bint _rit_disabled = False
+cdef long long _rit_max_size = -1
+cdef long long _rit_size_decl = 0
+
+
+def set_max_size(n=None):
+    """Decline inputs larger than n (sum of len() over sized arguments) to the fallback, the next tier."""
+    global _rit_max_size
+    _rit_max_size = -1 if n is None else n
+
+
+cdef long long _rit_input_size(tuple a):
+    # Exact built-in containers only: never call a user-defined __len__.
+    cdef long long n = 0
+    for x in a:
+        if type(x) in (str, bytes, list, tuple, dict, set, frozenset):
+            n += len(x)
+    return n
 
 
 def set_fallback(f):
@@ -301,7 +323,7 @@ def set_disabled(d):
 def stats():
     return {{"calls": _rit_calls, "native_ok": _rit_native_ok, "guard_fallbacks": _rit_guard_fb,
             "runtime_fallbacks": _rit_runtime_fb, "panics": 0, "shadow_checks": _rit_shadow_n,
-            "shadow_mismatches": _rit_mismatch, "disabled": _rit_disabled}}
+            "shadow_mismatches": _rit_mismatch, "disabled": _rit_disabled, "size_declines": _rit_size_decl}}
 
 
 cdef bint _rit_guard({args}) except -1:
@@ -319,7 +341,11 @@ def raw({args}):
 
 def dispatch({plist}):
     global _rit_calls, _rit_native_ok, _rit_guard_fb, _rit_runtime_fb, _rit_shadow_n, _rit_mismatch, _rit_disabled
+    global _rit_size_decl
     _rit_calls += 1
+    if _rit_max_size >= 0 and _rit_input_size({argtuple}) > _rit_max_size:
+        _rit_size_decl += 1
+        return _rit_fallback({args})
     if _rit_disabled or not _rit_guard({args}):
         _rit_guard_fb += 1
         return _rit_fallback({args})

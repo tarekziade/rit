@@ -592,7 +592,13 @@ def main(argv=None) -> int:
     argv = argv or sys.argv[1:]
     job = json.loads(open(argv[0]).read())
     try:
-        res = validate(job)
+        if job.get("mode") == "tiers":
+            from . import tiers
+
+            with open(job["samples_path"]) as f:
+                res = tiers.measure(job, [decode(s) for s in json.load(f)])
+        else:
+            res = validate(job)
     except Exception:  # noqa: BLE001
         res = {"correct": False, "error": traceback.format_exc()[-4000:], "failures": []}
     with open(argv[1], "w") as f:

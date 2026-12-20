@@ -517,6 +517,10 @@ pub struct Dispatcher {
     pub raised: AtomicU64,
     pub shadow_checks: AtomicU64,
     pub shadow_mismatches: AtomicU64,
+    /// Inputs larger than this (sum of `len()` over sized arguments) go to the fallback before any
+    /// conversion: the next tier of a size-dispatched chain. `u64::MAX` = no limit.
+    pub max_size: AtomicU64,
+    pub size_declines: AtomicU64,
 }
 
 impl Dispatcher {
@@ -536,6 +540,8 @@ impl Dispatcher {
             raised: AtomicU64::new(0),
             shadow_checks: AtomicU64::new(0),
             shadow_mismatches: AtomicU64::new(0),
+            max_size: AtomicU64::new(u64::MAX),
+            size_declines: AtomicU64::new(0),
         }
     }
 
@@ -576,6 +582,11 @@ impl Dispatcher {
         let n = self.calls.fetch_add(1, Ordering::Relaxed);
         if self.disabled.load(Ordering::Relaxed) || kwargs.map_or(false, |k| !k.is_empty()) {
             self.guard_fallbacks.fetch_add(1, Ordering::Relaxed);
+            return self.call_fallback(py, args, kwargs);
+        }
+        let limit = self.max_size.load(Ordering::Relaxed);
+        if limit != u64::MAX && input_size(args) > limit {
+            self.size_declines.fetch_add(1, Ordering::Relaxed);
             return self.call_fallback(py, args, kwargs);
         }
         let parsed = match A::from_args(args) {
@@ -656,9 +667,32 @@ impl Dispatcher {
         d.set_item("raised", l(&self.raised))?;
         d.set_item("shadow_checks", l(&self.shadow_checks))?;
         d.set_item("shadow_mismatches", l(&self.shadow_mismatches))?;
+        d.set_item("size_declines", l(&self.size_declines))?;
         d.set_item("disabled", self.disabled.load(Ordering::Relaxed))?;
         Ok(d)
     }
+}
+
+/// Input size used by size-dispatched chains: the sum of `len()` over the arguments that have one
+/// (the same measure as `rust_in_time.tiers.input_size`).
+pub fn input_size(args: &Bound<'_, PyTuple>) -> u64 {
+    // Exact built-in containers only: never call a user-defined __len__.
+    let mut n = 0u64;
+    for a in args.iter() {
+        let sized = a.is_exact_instance_of::<PyString>()
+            || a.is_exact_instance_of::<PyList>()
+            || a.is_exact_instance_of::<PyTuple>()
+            || a.is_exact_instance_of::<PyDict>()
+            || a.is_exact_instance_of::<pyo3::types::PyBytes>()
+            || a.is_exact_instance_of::<pyo3::types::PySet>()
+            || a.is_exact_instance_of::<pyo3::types::PyFrozenSet>();
+        if sized {
+            if let Ok(l) = a.len() {
+                n += l as u64;
+            }
+        }
+    }
+    n
 }
 
 /// Silence the default panic message: a panic is an expected, contained event
@@ -711,6 +745,12 @@ macro_rules! rit_module {
             RIT_DISPATCHER.shadow_every.store(every, std::sync::atomic::Ordering::Relaxed);
         }
 
+        /// Decline inputs whose size exceeds `n` to the fallback (the next tier); None = no limit.
+        #[$crate::pyo3::pyfunction(signature = (n=None))]
+        fn set_max_size(n: Option<u64>) {
+            RIT_DISPATCHER.max_size.store(n.unwrap_or(u64::MAX), std::sync::atomic::Ordering::Relaxed);
+        }
+
         #[$crate::pyo3::pyfunction]
         fn set_disabled(flag: bool) {
             RIT_DISPATCHER.disabled.store(flag, std::sync::atomic::Ordering::Relaxed);
@@ -751,6 +791,7 @@ macro_rules! rit_module {
             m.add_function($crate::pyo3::wrap_pyfunction!(set_event_handler, m)?)?;
             m.add_function($crate::pyo3::wrap_pyfunction!(set_shadow, m)?)?;
             m.add_function($crate::pyo3::wrap_pyfunction!(set_disabled, m)?)?;
+            m.add_function($crate::pyo3::wrap_pyfunction!(set_max_size, m)?)?;
             m.add_function($crate::pyo3::wrap_pyfunction!(stats, m)?)?;
             m.add_function($crate::pyo3::wrap_pyfunction!(raw, m)?)?;
             Ok(())

@@ -31,6 +31,25 @@ RUST_KEYWORDS = {
 
 STRATEGIES = ("literal", "optimized")
 
+# Measured on RiT's benchmarks and real metrics (RESEARCH §4.15-§4.17). Shown to the OPTIMIZED
+# strategy as options, not instructions: validation and measurement decide what is kept.
+TECHNIQUES = """Techniques that paid off on similar functions (use one only where it applies; results must stay identical):
+- A better algorithm first: changing the complexity class (sorting instead of comparing all pairs, a sieve,
+  a sliding window) beat every low-level trick whenever it was possible.
+- Bit-parallel dynamic programs over sequences (LCS, edit distance): 64 cells per u64 word operation, after
+  mapping tokens to small integers. They win on long inputs (dozens of times faster at thousands of tokens)
+  but their setup can lose on short ones; if the input profile shows short inputs, branch on the input size
+  inside the function and keep the plain loop for small sizes.
+- Loops the compiler can vectorize: give each iteration of the innermost loop its own output (for example
+  i-k-j order for matrix products, so the inner loop runs along one output row), iterate over contiguous
+  slices with iterators or zip instead of indexing, and flatten Vec<Vec<_>> into one contiguous buffer.
+- Narrow integer types when values provably fit, checking the range first and falling back otherwise
+  ({fallback}): 32-bit integers double the values per SIMD register compared with 64-bit.
+- Floats: keep Python's exact order of operations. Do not reorder or regroup additions or multiplications,
+  split one sum across lanes or partial sums, or use fused multiply-add: any of these changes the last bits.
+- Converting arguments and results is often most of the cost: do not build large intermediate structures
+  you then return, and avoid copying inputs you only read."""
+
 SYSTEM_PROMPT = """You are the code-synthesis backend of Rust in Time, a runtime that replaces hot, pure Python functions with native Rust.
 You write one Rust source file containing a pure function `rit_impl` that must be observably equivalent to the given Python function for every input of the stated types.
 Your output is compiled, then differentially tested against CPython (recorded inputs, edge cases, property-based testing), then benchmarked. Wrong or slower code is discarded.
@@ -112,7 +131,8 @@ def build_prompt(req: SynthesisRequest) -> str:
             "operation, use better containers) as long as the result is identical for EVERY possible input of the "
             "specialised types, including edge cases (empty inputs, negatives, zero, huge values, NaN/inf, non-ASCII "
             "text) and including which exception is raised. Correctness beats speed: when unsure, stay literal. "
-            "The input profile below describes typical calls; optimize for it but stay correct for all inputs."
+            "The input profile below describes typical calls; optimize for it but stay correct for all inputs.\n\n"
+            + TECHNIQUES.format(fallback="return Err(RitError::Fallback)")
         )
     if req.input_profile:
         parts.append("Observed input profile (aggregate statistics only):\n" + req.input_profile)

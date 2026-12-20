@@ -315,6 +315,11 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
             if best and best["speedup"] >= s.min_speedup:
                 so_dst = ed / Path(best["so"]).name
                 shutil.copy(best["so"], so_dst)
+                tier_plan = _plan_tiers(c, sig, results, best, fsamples, work, ed, opts)
+                if tier_plan:
+                    meta["tiers"] = tier_plan["tiers"]
+                    meta["tier_plan"] = {k: v for k, v in tier_plan.items() if k != "tiers"}
+                    log(f"{c.qualname}: size tiers: {tier_plan['reason']}")
                 backend = best.get("backend", "rust")
                 (ed / ("generated.pyx" if backend == "cython" else "generated.rs")).write_text(best["src"])
                 meta["backend"] = backend
@@ -353,6 +358,53 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
     report["seconds"] = time.perf_counter() - t_start
     (profile_dir / "optimize.json").write_text(json.dumps(report, indent=1, default=str))
     return report
+
+
+def _plan_tiers(c: Candidate, sig: list, results: list, best: dict, samples: list, work: Path, ed: Path,
+                opts: Options) -> dict | None:
+    """Time every validated candidate side by side by input size (sandboxed) and return a two-tier
+    plan when one candidate wins on small inputs and another on large ones (see ``tiers``)."""
+    from . import tiers
+
+    cands = [r for r in results if r.get("so") and r.get("speedup", 0) > 0]
+    if len(cands) < 2 or not samples:
+        return None
+    samples_path = work.parent / "samples.json"
+    if not samples_path.exists():
+        samples_path.write_text(json.dumps(samples))
+    job = {"mode": "tiers", "samples_path": str(samples_path),
+           "candidates": [{"strategy": r["strategy"], "so_path": str(r["so"]), "modname": r["modname"]} for r in cands]}
+    jp, op = work / "tiers_job.json", work / "tiers_out.json"
+    jp.write_text(json.dumps(job))
+    env = {"PYTHONDONTWRITEBYTECODE": "1", "PATH": "/usr/bin:/bin", "HOME": str(work)}
+    try:
+        sandbox.run([sys.executable, "-m", "rust_in_time.validator", str(jp), str(op)], writable=[work],
+                    readable=[samples_path.parent], cwd=work, env=env, timeout=180,
+                    memory_limit=settings().validator_memory_mb << 20)
+        m = json.loads(op.read_text())
+    except Exception as e:  # noqa: BLE001 - tiers are an optional refinement
+        log(f"{c.qualname}: size comparison skipped ({type(e).__name__}: {e})")
+        return None
+    (ed / "tiers.json").write_text(json.dumps(m, indent=1))
+    if m.get("error"):
+        log(f"{c.qualname}: size comparison failed: {m['error'][-300:]}")
+        return None
+    if m.get("disagreements"):
+        log(f"{c.qualname}: candidates disagree on {m['disagreements']} scaled input(s); keeping one tier")
+        return None
+    p = tiers.plan(m["sizes"], m["times"], m["scaled_sizes"], m["scaled_times"], best["strategy"],
+                   min_gain=settings().tier_min_gain, tail_ratio=settings().tier_tail_ratio)
+    if not p:
+        return None
+    by = {r["strategy"]: r for r in cands}
+    for t in p["tiers"]:
+        r = by[t["strategy"]]
+        dst = ed / Path(r["so"]).name
+        if not dst.exists():
+            shutil.copy(r["so"], dst)
+        t.update({"so": str(dst), "modname": r["modname"], "so_sha256": compiler.file_sha256(dst),
+                  "backend": r.get("backend", "rust"), "speedup": r["speedup"]})
+    return p
 
 
 def _summary(v: dict) -> dict:

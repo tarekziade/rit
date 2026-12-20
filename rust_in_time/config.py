@@ -120,6 +120,10 @@ class Settings:
     validator_memory_mb: int = field(default_factory=lambda: env_int("RIT_VALIDATOR_MEMORY_MB", 4096))
     # Activation
     min_speedup: float = field(default_factory=lambda: env_float("RIT_MIN_SPEEDUP", 1.2))
+    # Size tiers (rust_in_time.tiers): a split must save this share on the recorded inputs, or the
+    # other candidate must be this many times faster on every scaled-up input.
+    tier_min_gain: float = field(default_factory=lambda: env_float("RIT_TIER_MIN_GAIN", 0.05))
+    tier_tail_ratio: float = field(default_factory=lambda: env_float("RIT_TIER_TAIL_RATIO", 1.5))
     # Runtime
     # Shadow execution is cost-bounded: the expected extra time spent re-running
     # Python is kept below `shadow_budget` (fraction of native time). The first
