@@ -924,6 +924,18 @@ Building this exposed one bug in the size tiers: shadow execution compared a tie
 which in a tier chain is the next native tier, not Python. Dispatchers now take a `set_reference`
 (the original function) used for shadow checks.
 
+**The technique menu changes nothing on the numeric benchmarks.** Re-optimizing the seven pure-Python
+workloads with Claude (`--strategies literal,optimized`, as recorded in `results/pure_python.json`;
+about $1.2): all 13 functions validated again, and the geometric mean of the best per-function
+speedup goes from 96.7× to 97.0× (`optimized`: 96.4× to 96.7×), within run-to-run noise; every
+function stays within ±10% except `count_primes` (3,909× → 3,606×) and `unique_in_order`
+(1,702× → 1,528×), both already algorithm changes, and `matmul`'s *literal* candidate
+(24× → 117×), which does not see the menu: this time the model kept Python's summation order per
+output but looped i-k-j over slices, which the compiler vectorizes. The `optimized` candidates already
+replaced the algorithm where one existed (sieve, merge-sort counting, hash lookups), and the remaining
+ones are bound by converting the arguments (§4.15). The menu's value showed on ROUGE-L, where a
+length-only function made a bit-parallel algorithm applicable.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
