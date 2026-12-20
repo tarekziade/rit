@@ -84,6 +84,18 @@ on a change, and read it, before proposing it. On textdistance and networkx it f
 pass both libraries' suites and speed up the workloads 2.38× and 1.24× in plain Python
 ([RESEARCH.md](../RESEARCH.md) §4.19).
 
+The reports, one per workload in [`benchmarks/unseen/`](../benchmarks/unseen/):
+
+| report | library | what it found |
+|---|---|---|
+| [`td.md`](../benchmarks/unseen/upstream/td.md) | textdistance | `Levenshtein._cycled` 5.4× (bit-parallel Levenshtein), `DamerauLevenshtein._pure_python_restricted` 2.8× (rolling rows); difflib's `find_longest_match`: only compilation helps |
+| [`nxw.md`](../benchmarks/unseen/upstream/nxw.md) | networkx | `_single_source_shortest_path_basic` 1.6× (the BFS behind betweenness centrality) |
+| [`dfl.md`](../benchmarks/unseen/upstream/dfl.md) | difflib | `SequenceMatcher.find_longest_match`: only compilation helps |
+
+Upstreamed so far: the networkx change, reworked by hand into a smaller diff, became
+[networkx#9154](https://github.com/networkx/networkx/pull/9154) (1.18×–1.28× on networkx's own
+betweenness benchmark graphs, identical results).
+
 **Step-by-step demo on a real project:** [demo-hf-docsearch.md](demo-hf-docsearch.md)
 profiles, optimises and then `rit suggest --apply`s a pure-Python embedder, with every command and
 check (33.7 s → 28.1 s in plain Python, identical output on 19,300 sections, $0.14 in model calls).

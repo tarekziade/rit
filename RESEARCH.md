@@ -1179,7 +1179,12 @@ with the bit-parallel algorithm. The two were not run side by side here.
 - The networkx change reads the private `_adj`, which networkx's own code does, but a reviewer will ask.
 
 So `--upstream` finds where a library can be faster and proves a candidate on real inputs and on the
-library's tests, but a person still writes the patch. Next steps: ask the model to keep the signature,
+library's tests, but a person still writes the patch. The networkx change was reworked that way
+(variants measured: most of the gain is iterating `G._adj`, which 18 networkx modules already do, so the
+type check was dropped) and proposed as [networkx#9154](https://github.com/networkx/networkx/pull/9154):
+13 lines changed, 1.18×–1.28× on the graphs of networkx's own betweenness asv benchmark and 1.25× on
+Girvan-Newman, exact same results, full suite unchanged. It complements networkx#8000, which cuts the
+number of BFS runs in Girvan-Newman. Next steps: ask the model to keep the signature,
 annotations and docstring, and record inputs with optional dependencies installed.
 
 ## 5. Runtime interception: options evaluated

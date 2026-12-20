@@ -33,7 +33,8 @@ Not in the table, from the research log:
 - **Improvements to propose upstream** (§4.19): `rit suggest --upstream` found plain-Python changes to
   textdistance and networkx that pass each library's own test suite and make the workloads 2.38× and
   1.24× faster with no RiT installed, for $0.38. For difflib it judged that only compilation helps.
-  textdistance PR #122, opened independently, rewrites the same two methods.
+  textdistance PR #122, opened independently, rewrites the same two methods. The networkx change is
+  proposed as [networkx#9154](https://github.com/networkx/networkx/pull/9154).
 - **`rit suggest`** (§4.13): 7 of the 13 benchmark functions got a faster pure-Python version
   (1.4×–1013×), for $0.59.
 - **SIMD, Metal and model kernels** (§4.15–§4.16): what pays off and what does not, measured.
