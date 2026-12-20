@@ -881,6 +881,28 @@ What "RiT picks the best combination" would take, from §4.15–§4.17:
    large integer data-parallel work (§4.15) and model prefill (§4.16), and batching changes the
    caller.
 
+**Items 1 and 2 are built** (`rust_in_time/tiers.py`, the `TECHNIQUES` menu in `transpiler.py`).
+After each candidate validates on its own, RiT times all of them side by side, in the sandbox, on up to
+24 recorded inputs spread over the observed sizes and on scaled-up copies of the largest ones (every
+sequence argument repeated 4× and 16×; candidates that disagree on any of them never become tiers).
+It keeps two tiers when a split saves at least 5% on the recorded inputs, or when another candidate is
+at least 1.5× faster on every scaled input; otherwise the single best. At run time the outer
+dispatcher declines inputs above the threshold before converting them (`set_max_size`, in both the Rust
+and the Cython dispatcher), so the call falls through to the inner tier natively.
+
+- **Hand-written candidates** (table DP and bit-parallel, `tests/manual/lcs_length.*.rs`): RiT finds
+  the crossover by itself at 36 tokens and keeps both tiers: 20% faster on the recorded inputs than the
+  best single candidate, and 17× faster than the DP at 1,024 tokens.
+- **Claude on ROUGE-L** (`--only _lcs_table,lcs_ind`, $0.28, 122 s): with the menu, both `optimized`
+  candidates interned tokens to `u32` and used flat buffers, but neither went bit-parallel: the input
+  profile shows 12–140 tokens, and `_lcs_table` must return the whole table, which bit-parallel does not
+  produce. No tiers formed, correctly: in `lcs_ind`, `optimized` is fastest at every recorded and
+  scaled size (28.7 µs total vs 36.1 Cython and 56.9 literal; 2.0–2.8× on scaled inputs); in
+  `_lcs_table`, `optimized` and `literal` are within 1% on recorded inputs and `optimized` is not 1.5×
+  faster on every scaled input (1.1–4.0×). Active: `lcs_ind` optimized 16.8×, `_lcs_table` literal
+  10.2×, as before. The tiers pay off where candidates really differ by size, which on this workload
+  needs item 3 (a length-only call site), not a better prompt.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
