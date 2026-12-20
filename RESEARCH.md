@@ -1037,6 +1037,45 @@ limits:
   Supporting either means guarding on the identity of the stored function, a larger change.
 - **Generators** stay out (sqlparse's lexer), as found for NLTK in §4.12.
 
+**Second pass: several signatures, and functions stored on `self`.** Four more changes:
+
+5. **One native for several signatures.** When a function was called with several signatures, the
+   Cython analysis first tries one signature with `Any` wherever they differ, and keeps it if the
+   function stays pure with every branch live; otherwise the most frequent signature, as before.
+   sqlparse's `imt` then ran natively on 79–100% of its calls instead of 45% (a position that was
+   `None` in every recorded signature keeps its `None` guard).
+6. **Functions stored on `self`.** The profiler records which function an instance attribute
+   holds. If one function was there on at least 80% of calls, is a module-level function or a
+   staticmethod, and calls nothing but builtins, it is analysed with the method (its `*args` are
+   an immutable tuple), shown to the model, and recorded with its source hash. The dispatcher
+   checks at each call that `self.__dict__` still holds that very function; any other value takes
+   the original path (checked with a case-insensitive `test_func`: identical results). At install,
+   RiT resolves the function again and refuses the native if its source changed.
+7. **A module constant recorded as `None` kills its branches**, like a `None` argument:
+   textdistance's `if numpy:` after a failed `import numpy`. Constants may also be bound more than
+   once at module level (the `try`/`except ImportError` pattern), since their final value is
+   snapshotted and re-checked at install.
+8. **A bare annotation (`cur: Any`) is not a binding**, and bindings in dead branches do not count,
+   when deciding whether a local holds an object the function created itself.
+
+The first run after these changes found that the cache index read at install time did not carry the
+stored-function records: every call failed the identity check and ran in Python (safe, but no gain).
+Fixed before the measurements below.
+
+Fresh `RIT_HOME`, `rit tune` without `--only`, then median of 5 interleaved runs:
+
+| workload | Python | RiT | end to end | natives (per-call speedup) | cost |
+|---|---|---|---|---|---|
+| textdistance | 1.959 s | 0.362 s | **5.41×** | `DamerauLevenshtein._pure_python_restricted` (34.8×), `Levenshtein._cycled` (28.6×) | $0.15 |
+| difflib | 1.667 s | 0.917 s | **1.82×** | `SequenceMatcher.find_longest_match` (3.86×) | $0.18 |
+| networkx | 1.252 s | 0.833 s | **1.50×** | `_single_source_shortest_path_basic` (2.21×) | $0.11 |
+| sqlparse | 3.526 s | 3.521 s | 1.00× | `imt` (1.34×), 79% of calls native | $0.03 |
+
+Every output identical; $0.47 in model calls for the four, each converging after one round. The
+per-call speedups vary between runs with what the model writes (`find_longest_match` was 9.04× in
+the first pass, 3.86× here). sqlparse shows the remaining limit: its time is spread over dozens of
+small methods that use `self` as a value or are generators, so one 1.34× function moves nothing.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |

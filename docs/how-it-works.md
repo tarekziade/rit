@@ -19,7 +19,13 @@ inspection in the cache).
    `collections.Counter()`, `dict.fromkeys(...)`, ...) may be mutated, and module-level
    namedtuple classes may be called. When every recorded call passes `None` for an
    argument, the guard requires `None` and branches such as `if stemmer:` are skipped by the
-   analysis, since a call with a real value falls back to Python. Plus a cost model
+   analysis, since a call with a real value falls back to Python; the same holds for a module
+   constant recorded as `None` (`numpy = None` after a failed import). A function called with
+   several signatures gets one native with `Any` where they differ, if it stays pure with every
+   branch live. A method may call a function stored on `self` (`self.test_func = test_func or
+   self._ident`) when the profile saw one function there on at least 80% of calls: that function
+   is analysed with the method, and the dispatcher checks at each call that `self` still holds
+   it. Plus a cost model
    (`expected runs × saving − optimisation cost`, the cost being the provider's measured median
    per attempt, 45 s before any measurement).
 3. **Synthesise** one candidate per strategy (`literal`, `optimized` in Rust; `cython`); the

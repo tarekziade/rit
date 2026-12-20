@@ -4,20 +4,157 @@
   "timing": "median of 5 interleaved runs, plain `python` vs `rit run`, outputs compared",
   "before": {
     "note": "rit 5e679d0: no hot function eligible in any workload, nothing synthesised",
-    "eligible": {"td": 0, "nxw": 0, "sqlw": 0, "dfl": 0}
+    "eligible": {
+      "td": 0,
+      "nxw": 0,
+      "sqlw": 0,
+      "dfl": 0
+    }
   },
-  "after": {
-    "note": "fresh RIT_HOME, rit tune without --only",
-    "td":   {"python_s": 2.107, "rit_s": 2.094, "speedup": 1.01, "identical": true, "active": []},
-    "nxw":  {"python_s": 1.350, "rit_s": 1.008, "speedup": 1.34, "identical": true,
-             "active": [{"fn": "_single_source_shortest_path_basic", "backend": "cython", "speedup": 1.57,
-                         "usd": 0.032, "opt_seconds": 25.8}]},
-    "sqlw": {"python_s": 3.859, "rit_s": 3.896, "speedup": 0.99, "identical": true,
-             "active": [{"fn": "imt", "backend": "cython", "speedup": 1.34, "usd": 0.011, "opt_seconds": 9.6,
-                         "guard_fallbacks": "2131994 of 3871989 calls"}],
-             "rejected": [{"fn": "imt (second signature)", "speedup": 1.10, "usd": 0.03}]},
-    "dfl":  {"python_s": 1.802, "rit_s": 0.822, "speedup": 2.19, "identical": true,
-             "active": [{"fn": "SequenceMatcher.find_longest_match", "backend": "cython", "speedup": 9.04,
-                         "usd": 0.198, "opt_seconds": 53.4}]}
+  "first_pass": {
+    "note": "rit ea8fd03: fresh RIT_HOME, rit tune without --only",
+    "td": {
+      "python_s": 2.107,
+      "rit_s": 2.094,
+      "speedup": 1.01,
+      "identical": true,
+      "active": []
+    },
+    "nxw": {
+      "python_s": 1.35,
+      "rit_s": 1.008,
+      "speedup": 1.34,
+      "identical": true,
+      "active": [
+        {
+          "fn": "_single_source_shortest_path_basic",
+          "backend": "cython",
+          "speedup": 1.57,
+          "usd": 0.032,
+          "opt_seconds": 25.8
+        }
+      ]
+    },
+    "sqlw": {
+      "python_s": 3.859,
+      "rit_s": 3.896,
+      "speedup": 0.99,
+      "identical": true,
+      "active": [
+        {
+          "fn": "imt",
+          "backend": "cython",
+          "speedup": 1.34,
+          "usd": 0.011,
+          "opt_seconds": 9.6,
+          "guard_fallbacks": "2131994 of 3871989 calls"
+        }
+      ],
+      "rejected": [
+        {
+          "fn": "imt (second signature)",
+          "speedup": 1.1,
+          "usd": 0.03
+        }
+      ]
+    },
+    "dfl": {
+      "python_s": 1.802,
+      "rit_s": 0.822,
+      "speedup": 2.19,
+      "identical": true,
+      "active": [
+        {
+          "fn": "SequenceMatcher.find_longest_match",
+          "backend": "cython",
+          "speedup": 9.04,
+          "usd": 0.198,
+          "opt_seconds": 53.4
+        }
+      ]
+    }
+  },
+  "second_pass": {
+    "note": "merged signatures, stored functions, None constants; fresh RIT_HOME, rit tune without --only",
+    "td": {
+      "python_s": 1.959,
+      "rit_s": 0.362,
+      "speedup": 5.41,
+      "identical": true,
+      "active": [
+        {
+          "fn": "DamerauLevenshtein._pure_python_restricted",
+          "backend": "cython",
+          "speedup": 34.78,
+          "usd": 0.043,
+          "opt_seconds": 24.5,
+          "stored": [
+            "test_func -> Base._ident"
+          ]
+        },
+        {
+          "fn": "Levenshtein._cycled",
+          "backend": "cython",
+          "speedup": 28.63,
+          "usd": 0.103,
+          "opt_seconds": 50.7,
+          "stored": [
+            "test_func -> Base._ident"
+          ]
+        }
+      ]
+    },
+    "nxw": {
+      "python_s": 1.252,
+      "rit_s": 0.833,
+      "speedup": 1.5,
+      "identical": true,
+      "active": [
+        {
+          "fn": "_single_source_shortest_path_basic",
+          "backend": "cython",
+          "speedup": 2.21,
+          "usd": 0.112,
+          "opt_seconds": 38.5
+        }
+      ]
+    },
+    "sqlw": {
+      "python_s": 3.526,
+      "rit_s": 3.521,
+      "speedup": 1.0,
+      "identical": true,
+      "active": [
+        {
+          "fn": "imt",
+          "signature": [
+            "Any",
+            "None",
+            "Any",
+            "Any"
+          ],
+          "backend": "cython",
+          "speedup": 1.34,
+          "usd": 0.031,
+          "opt_seconds": 9.9,
+          "guard_fallbacks": "795998 of 3871989 calls"
+        }
+      ]
+    },
+    "dfl": {
+      "python_s": 1.667,
+      "rit_s": 0.917,
+      "speedup": 1.82,
+      "identical": true,
+      "active": [
+        {
+          "fn": "SequenceMatcher.find_longest_match",
+          "backend": "cython",
+          "speedup": 3.86,
+          "usd": 0.182,
+          "opt_seconds": 42.5
+        }
+      ]
+    }
   }
 }
