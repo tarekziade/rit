@@ -14,41 +14,22 @@ hands it back to you as plain, faster Python you can read, review and keep.
 
 **Write Python. Run Rust.** — *Optimize the execution, not the expression.*
 
-RiT is an experimental adaptive runtime layer on top of CPython. It runs your unmodified
-program, finds hot pure-Python functions and methods, has an LLM (or any provider) synthesise
-native implementations specialised for what it actually observed, builds and validates them in
-a sandbox against CPython, and transparently substitutes them on later runs — behind per-call
-guards that fall back to the original Python whenever anything is unexpected.
+RiT is an experimental adaptive runtime layer on top of CPython: an LLM writes native versions (Rust
+or Cython) of your hot pure functions, RiT validates them in a sandbox against CPython, and swaps
+them in behind per-call guards. [How it works](docs/how-it-works.md).
 
-The backend is **hybrid**: Rust (PyO3) for functions over plain data, and memory-safe
-**Cython** for what Rust cannot reach (methods, object state, callbacks, `Counter`/`set`...).
-On plain-data functions both compete and the fastest validated candidate wins, or two of them when
-one is faster on short inputs and another on long ones ([how a backend is picked](#how-a-backend-is-picked)). The generated
-code is an implementation detail: you never write, read or maintain it (it is kept for
-inspection in the cache).
-
-> Status: research prototype. Read [RESEARCH.md](RESEARCH.md) for what works, what does not,
-> measured results (including negative ones) and how RiT relates to prior art
-> (fast-anything, Rust Anything, Numba, Codeflash, ...). RiT does **not** prove equivalence.
+> Status: research prototype. RiT tests, it does **not** prove equivalence.
+> [RESEARCH.md](RESEARCH.md) has what works, what does not, and every measurement.
 
 ## Results at a glance
 
-Measured on an Apple M5 with CPython 3.13 and Claude Opus 5.5 as the synthesis backend. Full
-data and methodology are in [RESEARCH.md](RESEARCH.md).
+Apple M5, CPython 3.13, Claude Opus 5.5. More in [docs/results.md](docs/results.md).
 
 | | result |
 |---|---|
-| pure-Python workloads (6) | **3.1×–35.9× end to end**, identical output, 13/13 selected hotspots validated and active |
-| cost per workload | $0.09–$0.25 and 50–285 s of machine time; break-even after 65–567 runs |
-| agentic "optimized" vs literal translation | 56.3× vs 16.3× geomean per call; the agent replaced the algorithm in 7 of 13 functions |
-| vs mypyc (deterministic, observed types) | mypyc 2.5× geomean; literal Rust wins on 12/13 |
-| ROUGE eval of CNN/DailyMail (`datasets` + `rouge_score`, unmodified) | **2.48× end to end** (7.42 s → 3.00 s), identical scores; 2 natives found inside `rouge_score`; $0.15, break-even 15 runs |
-| same, with Porter stemming (hybrid backend) | **2.8× end to end** (20.5 s → 7.2 s), identical scores: Rust `_lcs_table`, Cython `lcs_ind`, Cython method `PorterStemmer.stem` (11.5×); $0.54 |
-| MT metrics (sacrebleu chrF++, NLTK BLEU / edit distance) | **1.6× user CPU**, identical output; NLTK `edit_distance` 61.7× (Cython; not Rust-eligible); $0.22 |
-| Rust vs safe Cython on the 13 functions | safe Cython reaches 0.81× of the best Rust (geomean); unrestricted Cython ties Rust but segfaulted once |
-| Transformers SmolLM2-135M | runs unmodified with identical tokens; one native inside the library (`import transformers` −57 ms); **generation speed unchanged** |
-| `torch.compile` | coexists (fullgraph, identical tokens); no additional gain |
-| PyTorch workloads | no speedup: hotspots take tensors, or conversion costs exceed savings (correctly rejected) |
+| pure-Python workloads (6) | **3.1×–35.9× end to end**, identical output; $0.09–$0.25 each |
+| ROUGE eval of CNN/DailyMail (`rouge_score`, unmodified) | **2.48× end to end**, identical scores; 2.8× with stemming |
+| PyTorch and LLM generation | no gain: the time is in tensors, not Python (correctly rejected) |
 
 ## Install
 
@@ -75,187 +56,27 @@ rit examples/primes.py                       # ~0.05 s, same output, native coun
 RIT_STATS=1 rit examples/primes.py           # show native/fallback/shadow counters
 ```
 
-## With an LLM backend
+## With an LLM
 
 ```bash
-rit config set provider claude               # Claude Code CLI (`claude -p`, tools disabled)
-rit config set allow_remote true             # explicit consent: function source leaves the machine
-rit app.py                                   # 1st run: profile, optimise in the background
-rit app.py                                   # later runs: cached natives
-rit -m my_package                            # same for modules
+rit config set provider claude        # or anthropic, ollama:<model>
+rit config set allow_remote true      # consent: function source leaves the machine
+rit app.py                            # 1st run profiles and optimises in the background
+rit app.py                            # later runs use the validated natives
 ```
 
-Providers: `claude[:model]` (Claude Code CLI), `anthropic[:model]` (API, `ANTHROPIC_API_KEY`),
-`ollama:<model>` (local), `manual:<dir>` (hand-written `<function>.rs` / `<qualname>.pyx`). Recorded input
-*values* are never sent unless `--share-inputs` is passed.
+## Learn more
 
-## Commands
-
-| command | |
+| | |
 |---|---|
-| `rit app.py [args]` / `rit -m mod` | adaptive lifecycle (profile → background optimise → cached natives) |
-| `rit run app.py` | run with cached natives only |
-| `rit profile app.py` | profile: self/inclusive time, native vs Python, types, inputs |
-| `rit optimize [app.py]` | synthesise (strategies `literal,optimized,cython`), build, validate, cache |
-| `rit tune app.py [args]` | profile and optimise in rounds: each round re-profiles with the previous rounds' natives installed, so the next hotspot gets its turn; stops when a round finds nothing new worth optimising (`RIT_TUNE_ROUNDS`, default 3) |
-| `rit report [app.py]` | hotspots, eligibility reasons, economics, cache entries, runs |
-| `rit suggest [app.py] [--apply --min-speedup X]` | faster pure-Python versions of the project's optimised functions, checked against the original; third-party hotspots listed as upstream bottlenecks |
-| `rit cache list / show KEY / disable KEY / enable KEY / rm KEY / clear / gc` | manage optimisations |
-| `rit config get / set KEY VALUE` | persistent settings |
-
-Useful environment variables: `RIT_HOME` (cache dir, default `~/.cache/rit`), `RIT_DISABLE=1`
-(run pure Python), `RIT_STATS=1`, `RIT_SHADOW_BUDGET` (default 0.01), `RIT_MIN_SPEEDUP`
-(default 1.2), `RIT_FUTURE_RUNS` (cost model horizon, default 50), `RIT_REPROFILE=1`.
-
-## Python improvements: `rit suggest`
-
-What made a native version fast is often an algorithm, not compilation. `rit suggest` shows the
-model each active optimisation of *your project* (the original function, the validated native code
-and the measured speedups) and asks whether the idea carries back to Python. A suggestion is
-reported only if, in the sandbox, it agrees with the original on every recorded input, on edge
-values and on Hypothesis-generated inputs, and is faster under CPython on the recorded inputs. On
-the 13 benchmark functions (RESEARCH.md §4.13), 7 got a faster pure-Python version (1.4×–1013×),
-for $0.59.
-
-```bash
-rit suggest app.py                                 # Markdown report with diffs
-rit suggest app.py --min-speedup 1.25 --apply      # write them into the project's files
-```
-
-`--apply` edits only project files tracked by git with no uncommitted changes (`git diff` shows the
-change, `git checkout` undoes it; `--force` skips that check), and only functions unchanged since
-validation. Installed packages, `.venv/` and the standard library are never rewritten, and their
-functions are never sent to the model: they are listed as **upstream bottlenecks**, with RiT's
-verdict on each, since native hot-swapping already serves them. Testing is not proof: review the diffs.
-
-**Step-by-step demo on a real project:** [docs/demo-hf-docsearch.md](docs/demo-hf-docsearch.md)
-profiles, optimises and then `rit suggest --apply`s a pure-Python embedder, with every command and
-check (33.7 s → 28.1 s in plain Python, identical output on 19,300 sections, $0.14 in model calls).
-
-## How it works
-
-See [docs/architecture.md](docs/architecture.md). In short:
-
-1. **Profile** (cProfile + `sys.monitoring`): self vs inclusive time, native-extension time
-   separated, argument/return types and bounded representative inputs of hot functions.
-2. **Select**: for Rust, static eligibility for a restricted pure subset (ints/floats/bools/strs,
-   lists/tuples/dicts, loops, comprehensions, calls to eligible helpers, module constants; no
-   side effects, aliasing mutation, recursion, generators...). For Cython, a purity analysis
-   over any types: module-level functions and methods of module-level classes that read but
-   never write `self`, arguments or globals. Plus a cost model
-   (`expected runs × saving − optimisation cost`).
-3. **Synthesise** one candidate per strategy (`literal`, `optimized` in Rust; `cython`); the
-   model writes only a pure `rit_impl`. For Rust it works over Rust values and all
-   Python-object handling is fixed RiT code; for Cython a scanner enforces a memory-safe subset
-   (no pointers, no manual memory, bounds/overflow checks forced on) and RiT appends a fixed
-   dispatcher.
-4. **Build** offline in a sandbox; **validate** in a separate sandboxed process: recorded-input
-   replay, edge cases, Hypothesis, guard probes, purity/aliasing checks, N-version oracle
-   (methods and object units: pickled recorded inputs, checked against the real original);
-   **benchmark** the full call path. Keep the fastest correct candidate above 1.2×. When two
-   correct candidates win at different input sizes (a table DP on short inputs, a bit-parallel
-   algorithm on long ones), keep both as **size tiers**: the first declines inputs above a
-   measured threshold to the second before converting them, in native code. Sizes beyond the
-   recorded ones are judged on scaled-up inputs, which also cross-check the candidates.
-   **Call-site projections**: when a caller reads only part of a hot function's result
-   (`t = f(a, b)` then `n = t[-1][-1]`), RiT optimizes that part as a function of its own,
-   `f__rit_at_m1_m1(a, b)`, which allows a different algorithm (ROUGE-L's LCS length without
-   building the table: 29.7× against 9.7× for the table). The import hook adds it to the module
-   and rewrites the call site, guarded so that a rebound `f` keeps the original code.
-5. **Install** on later runs by wiring the native in at module load time (no source edits),
-   with exact-type guards (for methods, `type(self) is Class`), fallback (a Rust panic or any
-   Cython exception re-runs Python), cost-bounded shadow execution and persistent
-   deoptimisation; methods are replaced on their class; `torch.compile` regions trace the
-   original Python.
-6. **Repeat** (`rit tune`): once the first hotspots are native, others dominate what is left.
-   Each round profiles again in a fresh interpreter with the natives installed (each new
-   library is loaded once beforehand, so a first load's one-time cost doesn't distort the
-   profile), skips functions already cached, and optimises the next ones the cost model accepts.
-
-### How a backend is picked
-
-Each hot function goes through the same funnel. The cost model decides whether it is worth trying,
-the shape of the function decides which backends may try, and measurement decides what is kept,
-possibly two candidates split by input size:
-
-```mermaid
-flowchart TD
-    P["Profile: hot function, observed types, recorded inputs"] --> W{"Worth it?<br/>expected runs x saving<br/>minus synthesis cost"}
-    W -- no --> PY["Stay Python"]
-    W -- yes --> R{"Plain data and pure,<br/>inside the Rust subset?"}
-    R -- yes --> ALL["One candidate per strategy, per observed signature:<br/>Rust literal, Rust optimized, Cython<br/>(also for each call-site projection f(...)[i][j])"]
-    R -- no --> C{"Pure function or method<br/>over any types?"}
-    C -- yes --> CY["Cython only"]
-    C -- no --> PY
-    ALL --> V["Build and validate each, sandboxed:<br/>replay, edge cases, Hypothesis, guards, purity;<br/>failures go back to the model up to 3 times"]
-    CY --> V
-    V --> B{"Best correct candidate<br/>at least 1.2x faster?"}
-    B -- no --> PY
-    B -- yes --> T{"Another correct candidate wins<br/>at other input sizes?<br/>recorded + 4x and 16x scaled inputs"}
-    T -- no --> ONE["Install the single best"]
-    T -- yes --> TWO["Install two size tiers:<br/>A up to the measured size, B above"]
-```
-
-At run time, each call walks a chain of native dispatchers, one per installed signature or size
-tier, most frequent first. Anything a dispatcher cannot handle goes to the next one, and the end
-of the chain is your original Python:
-
-```mermaid
-flowchart LR
-    CALL["call"] --> G{"exact types match<br/>this dispatcher?"}
-    G -- no --> NEXT["next dispatcher<br/>in the chain"]
-    G -- yes --> S{"input size within<br/>this tier's limit?"}
-    S -- no --> NEXT
-    S -- yes --> N["native code"]
-    N -- "result" --> OUT["return"]
-    N -- "overflow, panic<br/>or exception" --> NEXT
-    NEXT -. "end of chain" .-> ORIG["original Python"]
-    ORIG --> OUT
-    N -. "shadow check<br/>mismatch" .-> D["dispatcher disabled<br/>for good"]
-```
-
-`rit suggest` is a separate path: when the `optimized` candidate's gain comes from a better
-algorithm, it is written back as plain Python for you to review (see above).
-
-## Known limitations
-
-* Rust: only module-level functions over ints, floats, bools, strs, and lists/tuples/dicts of
-  those. Cython: pure functions and methods over any objects, but a method is served natively
-  only for instances of exactly its class (methods always called on subclasses, e.g. datatrove
-  filters, are rejected for now), helpers from other modules are not bundled, and generators
-  are out. Tensors are out for both: LLM decoding is not accelerated, its Python overhead lives
-  in `nn.Module` methods.
-* Safe Cython relies on a scanner plus forced compiler checks for memory safety, a weaker
-  guarantee than Rust's language-level one.
-* Validation is testing, not proof. Expensive natives that are called rarely get almost no
-  runtime shadow checks (≤ 1 % overhead budget).
-* Interception happens at import time and needs Python source. Modules imported before RiT
-  starts, and C-implemented callers, are not covered.
-* First-run profiling with cProfile can slow call-heavy programs 3–6×.
-* Generated extensions run with the application's privileges. The sandbox protects the build
-  and validation steps, not the process that loads the result.
-* Tested on macOS (arm64). The Linux sandbox paths (bwrap/unshare) are implemented but untested
-  here.
-
-## Tests
-
-```bash
-pytest -q          # unit + end-to-end (builds small extensions with hand-written Rust; no LLM)
-```
-
-## Layout
-
-```
-rust_in_time/   cli, profiler, recorder, candidates, transpiler, providers/, compiler,
-                sandbox, validator, optimizer, cache, runtime, report, methods (what-if),
-                cython_backend, cython_candidates, cython_optimize, cython_validator
-rust/rit_runtime/  Rust support crate: strict conversion, Python-semantics helpers, dispatcher
-benchmarks/     python/, pytorch/, transformers/, ml/ (ROUGE, MT metrics), datatrove/,
-                cython_porter/, backend_compare/, run.py, baselines.py, results/
-examples/       primes.py (+ manual Rust), generate.py (SmolLM2)
-tests/          pytest suite
-docs/           architecture.md, prior-art.md
-```
+| [docs/usage.md](docs/usage.md) | every command, providers, settings, `rit tune`, `rit suggest`, tests |
+| [docs/how-it-works.md](docs/how-it-works.md) | the pipeline, and how a backend is picked (with diagrams) |
+| [docs/demo-hf-docsearch.md](docs/demo-hf-docsearch.md) | step-by-step demo on a real project |
+| [docs/results.md](docs/results.md) | measured results |
+| [docs/limitations.md](docs/limitations.md) | what RiT can't do |
+| [docs/architecture.md](docs/architecture.md) | modules, trust boundary, interception, cache, repository layout |
+| [RESEARCH.md](RESEARCH.md) | the research log: hypotheses, every experiment, negative results |
+| [docs/prior-art.md](docs/prior-art.md) | related work |
 
 ## License
 

@@ -146,3 +146,17 @@ type, build fingerprint)`, where the build fingerprint covers RiT and `rit_runti
 rustc, pyo3, the compile profile, and the Python ABI/platform. Any change produces a new key;
 the startup index keeps only the newest active entry per (file, function, signature, source).
 `rit cache gc` removes entries whose source no longer matches the file on disk.
+
+## Repository layout
+
+```
+rust_in_time/   cli, profiler, recorder, candidates, transpiler, providers/, compiler,
+                sandbox, validator, optimizer, cache, runtime, report, methods (what-if),
+                cython_backend, cython_candidates, cython_optimize, cython_validator
+rust/rit_runtime/  Rust support crate: strict conversion, Python-semantics helpers, dispatcher
+benchmarks/     python/, pytorch/, transformers/, ml/ (ROUGE, MT metrics), datatrove/,
+                cython_porter/, backend_compare/, run.py, baselines.py, results/
+examples/       primes.py (+ manual Rust), generate.py (SmolLM2)
+tests/          pytest suite
+docs/           architecture.md, prior-art.md
+```
