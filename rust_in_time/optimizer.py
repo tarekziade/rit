@@ -246,6 +246,14 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
                 log(f"{c.qualname}: cost model says not worth it; optimising anyway (--only)")
     else:
         selected = [c for c in cands if c.eligible and c.worth_it]
+    if not opts.retry:
+        # A function whose observed signatures are all cached (active or rejected) has had its turn;
+        # dropping it before the cap leaves room for the next hotspot (re-profiling rounds rely on this).
+        done = [c for c in selected if all(cache.load_meta(cache.make_key(c.key_material(sg)))
+                                           for sg in c.signatures[:2])]
+        if done:
+            log(f"already cached, not counted against --max-candidates: {', '.join(c.qualname for c in done)}")
+        selected = [c for c in selected if c not in done]
     selected = selected[: opts.max_candidates]
     log(f"{len(cands)} hot functions analysed, {sum(c.eligible for c in cands)} eligible, "
         f"{len(selected)} selected for synthesis with {provider.describe()}")

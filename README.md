@@ -97,6 +97,7 @@ Providers: `claude[:model]` (Claude Code CLI), `anthropic[:model]` (API, `ANTHRO
 | `rit run app.py` | run with cached natives only |
 | `rit profile app.py` | profile: self/inclusive time, native vs Python, types, inputs |
 | `rit optimize [app.py]` | synthesise (strategies `literal,optimized,cython`), build, validate, cache |
+| `rit tune app.py [args]` | profile and optimise in rounds: each round re-profiles with the previous rounds' natives installed, so the next hotspot gets its turn; stops when a round finds nothing new worth optimising (`RIT_TUNE_ROUNDS`, default 3) |
 | `rit report [app.py]` | hotspots, eligibility reasons, economics, cache entries, runs |
 | `rit suggest [app.py] [--apply --min-speedup X]` | faster pure-Python versions of the project's optimised functions, checked against the original; third-party hotspots listed as upstream bottlenecks |
 | `rit cache list / show KEY / disable KEY / enable KEY / rm KEY / clear / gc` | manage optimisations |
@@ -166,6 +167,10 @@ See [docs/architecture.md](docs/architecture.md). In short:
    Cython exception re-runs Python), cost-bounded shadow execution and persistent
    deoptimisation; methods are replaced on their class; `torch.compile` regions trace the
    original Python.
+6. **Repeat** (`rit tune`): once the first hotspots are native, others dominate what is left.
+   Each round profiles again in a fresh interpreter with the natives installed (each new
+   library is loaded once beforehand, so a first load's one-time cost doesn't distort the
+   profile), skips functions already cached, and optimises the next ones the cost model accepts.
 
 ### How a backend is picked
 

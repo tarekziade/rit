@@ -936,6 +936,30 @@ replaced the algorithm where one existed (sieve, merge-sort counting, hash looku
 ones are bound by converting the arguments (§4.15). The menu's value showed on ROUGE-L, where a
 length-only function made a bit-parallel algorithm applicable.
 
+**Item 4 is built** as `rit tune app.py [args]`. Each round profiles the program in a fresh interpreter
+with every cached native installed, then optimises; it stops when a round synthesises nothing new, or
+after `RIT_TUNE_ROUNDS` (default 3). Two details mattered:
+
+- **Functions that are already cached no longer use up `--max-candidates`.** Before, a cached function
+  ranked first took a slot and was then skipped, so the next hotspot could wait forever.
+- **A new native's first load distorts the next profile.** On macOS, the first `dlopen` of a newly
+  written extension took 3.1 s (a signature check) against a 0.03 s run. That cost landed in the next
+  profile as native time and pushed every remaining function under the cost model's share floor. `tune`
+  now loads each cached native once in a throwaway interpreter before profiling.
+
+On a two-hotspot test (`tests/data/two_hot.py`, `--max-candidates 1`), round 1 optimises
+`collatz_steps`, round 2 `digit_sum`, and round 3 finds nothing and stops. **On ROUGE-L, starting from
+the three LCS natives, it stops after one round** at no synthesis cost. With the natives installed,
+45% of the profiled time is Python, but no function left is eligible for any backend:
+- `_create_ngrams` (137 ms inclusive) counts n-grams in a `collections.Counter` fed by a generator.
+- `tokenize` (176 ms inclusive) calls compiled regular expressions held in module globals and takes a
+  `None` stemmer.
+- The rest is start-up: importing modules, loading the dataset, compiling regular expressions.
+
+The next gain on this workload therefore needs a wider subset, not more rounds: a locally created
+`Counter` used only as a counting dict, and calls on module-level compiled regex objects (Cython could
+call them as they are).
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |

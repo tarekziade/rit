@@ -6,6 +6,8 @@
     rit run app.py             run with cached optimisations only
     rit profile app.py         profile (types, inputs, hotspots) without optimising
     rit optimize [app.py]      synthesise / build / validate / cache
+    rit tune app.py [args]     profile, optimise, re-profile with the natives installed, repeat
+                               until no new hotspot is worth optimising (RIT_TUNE_ROUNDS, default 3)
     rit report [app.py]        profile, candidates, active optimisations, runs
     rit suggest [app.py]       report faster pure-Python versions of the functions RiT optimised
     rit cache list|show|disable|enable|rm|clear|gc
@@ -26,7 +28,7 @@ from pathlib import Path
 from . import cache
 from .config import env_flag, log, rit_home, sha256
 
-SUBCOMMANDS = {"run", "profile", "optimize", "report", "suggest", "cache", "config", "providers", "help", "--help", "-h"}
+SUBCOMMANDS = {"run", "profile", "tune", "optimize", "report", "suggest", "cache", "config", "providers", "help", "--help", "-h"}
 
 
 # ---------------------------------------------------------------------------
@@ -193,6 +195,77 @@ def _run_optimize(pd: Path, opts) -> int:
     log(f"optimisation finished in {rep['seconds']:.0f}s: {len(rep['optimized'])} active, "
         f"{len(rep['rejected'])} rejected")
     return 0
+
+
+_WARM = """
+import importlib.machinery, importlib.util, sys
+for so, mod in zip(sys.argv[1::2], sys.argv[2::2]):
+    try:
+        spec = importlib.util.spec_from_file_location(mod, so, loader=importlib.machinery.ExtensionFileLoader(mod, so))
+        importlib.util.module_from_spec(spec)
+    except Exception:
+        pass
+"""
+
+
+def _warm_natives(entries: list[dict]) -> None:
+    """Load every cached native once in a throwaway interpreter. The first load of a newly written
+    extension can take seconds (macOS checks its signature), which would otherwise land in the next
+    round's profile and shrink every remaining hotspot's share below the cost model's floor."""
+    pairs = []
+    for e in entries:
+        for t in e.get("tiers") or [e]:
+            if t.get("so") and t.get("modname"):
+                pairs += [t["so"], t["modname"]]
+    if pairs:
+        subprocess.call([sys.executable, "-c", _WARM, *pairs], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def cmd_tune(target: dict, args: list[str]) -> int:
+    """Profile and optimise in rounds. Each round profiles with the previous rounds' natives
+    installed, so the functions that dominate what is left get their turn; it stops when a round
+    synthesises nothing new (everything worth it is cached) or after RIT_TUNE_ROUNDS rounds."""
+    from .optimizer import ConsentError, optimize
+    from .providers import ProviderError
+
+    opts = _optimize_options()
+    if opts is None:
+        log("no synthesis provider configured (`rit config set provider ...`)")
+        return 2
+    rounds = int(os.environ.get("RIT_TUNE_ROUNDS") or conf("tune_rounds", 3))
+    pd = profile_dir(target)
+    history = []
+    code = 0
+    for r in range(1, rounds + 1):
+        if (pd / "profile.json").exists():
+            os.replace(pd / "profile.json", pd / f"profile.before-round{r}.json")
+        entries = [e for v in cache.load_index()["files"].values() for e in v]
+        n_native = len(entries)
+        _warm_natives(entries)
+        log(f"tune round {r}/{rounds}: profiling with {n_native} cached native(s) installed")
+        # A fresh interpreter per round: the target's modules must be imported again for the
+        # natives synthesised by the previous round to be wired in.
+        tgt = ["-m", target["module"]] if target["kind"] == "module" else [target["arg0"]]
+        code = subprocess.call([sys.executable, "-m", "rust_in_time.cli", "profile", *tgt, *args])
+        if code:
+            log(f"tune: the program exited with {code}; stopping")
+            break
+        prof = json.loads((pd / "profile.json").read_text())
+        try:
+            rep = optimize(pd, opts)
+        except (ConsentError, ProviderError) as e:
+            log(str(e))
+            return 2
+        history.append({"round": r, "profiled_wall": prof.get("wall_time"), "natives_installed": n_native, "python_share": prof.get("python_share"),
+                        "new_active": [o["qualname"] for o in rep["optimized"]],
+                        "new_rejected": [o["qualname"] for o in rep["rejected"]], "seconds": rep["seconds"]})
+        log(f"tune round {r}: {len(rep['optimized'])} new active, {len(rep['rejected'])} rejected "
+            f"({rep['seconds']:.0f}s)")
+        if not rep["optimized"] and not rep["rejected"]:
+            log("tune: nothing new worth optimising; converged")
+            break
+    (pd / "tune.json").write_text(json.dumps(history, indent=1))
+    return code
 
 
 # ---------------------------------------------------------------------------
@@ -401,6 +474,9 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "profile":
         t, a = target_of(rest)
         return cmd_profile(t, a)
+    if cmd == "tune":
+        t, a = target_of(rest)
+        return cmd_tune(t, a)
     if cmd == "optimize":
         return cmd_optimize(rest)
     if cmd == "report":

@@ -46,6 +46,7 @@ rit app.py
 | `optimizer.py` | lifecycle orchestration, repair loop, selection, cost accounting |
 | `projections.py` | call-site projections: finds `f(...)[i][j]` uses of a hot function's result, adds a synthetic function to optimize, rewrites the call sites at import (guarded by `f is` the original) |
 | `tiers.py` | size tiers: side-by-side timing of validated candidates by input size (recorded and scaled-up inputs, sandboxed), two-tier plan |
+| `cli.py` `tune` | rounds of profile → optimise in fresh interpreters, natives warmed first; cached functions don't count against `--max-candidates`; per-round summary in `tune.json` |
 | `cache.py` | `$RIT_HOME/entries/<key>/`, startup `index.json`, status management, gc |
 | `runtime.py` | interception, installation, torch.compile interop, run records |
 | `rust/rit_runtime` | strict conversions, Python-semantics helpers, `rit_module!` dispatcher |
