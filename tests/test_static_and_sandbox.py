@@ -63,3 +63,19 @@ def test_sandbox_blocks_writes_reads_and_network(tmp_path):
     assert mech == "sandbox-exec"
     assert p.stdout.strip() == "write-allowed", p.stdout + p.stderr
     assert not victim.exists()
+
+
+@pytest.mark.parametrize("bwrap_ok,unshare_ok,expected", [(True, True, "bwrap"), (False, True, "unshare"),
+                                                          (False, False, "none")])
+def test_linux_sandbox_is_probed(monkeypatch, bwrap_ok, unshare_ok, expected):
+    """An installed bwrap that cannot create namespaces (containers, Ubuntu 24.04's AppArmor policy)
+    is not used: every build would fail and read as the model's mistake."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.delenv("RIT_NO_SANDBOX", raising=False)
+    monkeypatch.setattr(sandbox.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(sandbox, "_works", lambda cmd: bwrap_ok if cmd[0] == "bwrap" else unshare_ok)
+    sandbox._linux_mechanism.cache_clear()
+    try:
+        assert sandbox.mechanism() == expected
+    finally:
+        sandbox._linux_mechanism.cache_clear()

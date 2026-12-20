@@ -3,9 +3,9 @@
 macOS: ``sandbox-exec`` with a profile that denies all network access, denies
 writes outside an explicit allowlist, and denies reads of the user's home
 directory except toolchain / interpreter locations.
-Linux: ``bwrap`` (bubblewrap) when available, otherwise ``unshare -rn``
-(network namespace only). If no mechanism is available the command runs
-unsandboxed and the result is marked as such.
+Linux: ``bwrap`` (bubblewrap) when it can start a process here, otherwise ``unshare -rn``
+(network namespace only); both need user namespaces, so each is tried once first. If no
+mechanism works the command runs unsandboxed, with a warning, and the result is marked as such.
 
 The sandbox protects the *machine* during build and validation. It does not
 make an extension safe to load into the application process later; see
@@ -14,6 +14,7 @@ RESEARCH.md ("Trust model").
 
 from __future__ import annotations
 
+import functools
 import os
 import shutil
 import subprocess
@@ -71,16 +72,38 @@ def default_readable() -> list[Path]:
     return out
 
 
+_BWRAP_BASE = ["bwrap", "--unshare-net", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+
+
+def _works(cmd: list[str]) -> bool:
+    """Whether a sandbox launcher can actually start a process here: bwrap and unshare need user
+    namespaces, which containers and some distributions (Ubuntu 24.04's AppArmor policy) refuse."""
+    try:
+        return subprocess.run([*cmd, "true"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+@functools.lru_cache(maxsize=1)
+def _linux_mechanism() -> str:
+    if shutil.which("bwrap") and _works(_BWRAP_BASE):
+        return "bwrap"
+    if shutil.which("unshare") and _works(["unshare", "-rn"]):
+        return "unshare"
+    from .config import log
+
+    log("warning: no working sandbox (bwrap and unshare cannot create namespaces here): generated code "
+        "is built and validated unsandboxed, and results are marked sandbox=none")
+    return "none"
+
+
 def mechanism() -> str:
     if os.environ.get("RIT_NO_SANDBOX"):
         return "none"
     if sys.platform == "darwin" and shutil.which("sandbox-exec"):
         return "sandbox-exec"
     if sys.platform.startswith("linux"):
-        if shutil.which("bwrap"):
-            return "bwrap"
-        if shutil.which("unshare"):
-            return "unshare"
+        return _linux_mechanism()
     return "none"
 
 
@@ -90,7 +113,7 @@ def wrap(cmd: list[str], writable: list[Path], readable: list[Path] | None = Non
     if mech == "sandbox-exec":
         return ["sandbox-exec", "-p", macos_profile(writable, readable), *cmd], mech
     if mech == "bwrap":
-        args = ["bwrap", "--unshare-net", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+        args = list(_BWRAP_BASE)
         for w in writable:
             args += ["--bind", str(w), str(w)]
         return [*args, *cmd], mech
