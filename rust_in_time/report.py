@@ -8,7 +8,7 @@ import statistics
 from pathlib import Path
 
 from . import cache
-from .candidates import busy_time, select_candidates
+from .candidates import OTHER_THREAD, busy_time, select_candidates
 from .config import settings
 from .profiler import load_profile
 
@@ -86,6 +86,8 @@ def report(pd: Path, strategies: tuple | None = None) -> str:
             units.setdefault(u.fid, []).append(u)
     for row in prof["functions"][:15]:
         verdict = _verdict(cands.get(row["id"]), units.get(row["id"], []))
+        if verdict == "below threshold" and row.get("other_thread_calls"):
+            verdict = "rejected: " + OTHER_THREAD  # its profiled time is not its own: say why, not "small"
         name = f"{row.get('qualname', row['name'])} ({_short(row['file'], 30)}:{row['line']})"
         out.append(f"  {row['tottime']:8.3f} {row['cumtime']:8.3f} {row['ncalls']:>9}  {name[:40]:40s} {verdict[:110]}")
     out.append("")
