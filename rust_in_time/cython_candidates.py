@@ -76,7 +76,7 @@ class _CyChecker(_Checker):
 
     def __init__(self, func, facts: ModuleFacts, consts: dict, self_name: str | None, methods: dict,
                  fresh_helpers: frozenset = frozenset(), is_helper: bool = False, imported: dict | None = None,
-                 static: bool = False):
+                 static: bool = False, none_params: frozenset = frozenset()):
         self.self_name = self_name
         self.imported = imported or {}      # alias -> module-level function of another module (bundled)
         self.static = static                # a @staticmethod of the class (no receiver)
@@ -110,6 +110,15 @@ class _CyChecker(_Checker):
                 anns.append(n.annotation)
             for a in anns:
                 self.skip.update(id(x) for x in ast.walk(a))
+        # Parameters the dispatcher's guard requires to be None: branches that only run when they are
+        # not None are dead in the native version (a non-None call falls back to Python), so what they
+        # do is not analysed.
+        for n in ast.walk(func):
+            if isinstance(n, ast.If):
+                dead = self._dead_branch(n.test, none_params)
+                if dead is not None:
+                    for st in (n.body if dead else n.orelse):
+                        self.skip.update(id(x) for x in ast.walk(st))
 
     def run(self) -> None:
         f = self.f
@@ -165,6 +174,21 @@ class _CyChecker(_Checker):
                     if isinstance(t, (ast.Subscript, ast.Attribute)):
                         self._check_mutation_target(t, node)
 
+    @staticmethod
+    def _dead_branch(test: ast.expr, none_params: frozenset) -> bool | None:
+        """True: the body is dead when the params in ``none_params`` are None; False: the else
+        branch is dead; None: neither is known to be."""
+        neg = False
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            test, neg = test.operand, True
+        if isinstance(test, ast.Name) and test.id in none_params:
+            return not neg                       # `if p:` never runs; `if not p:` always does
+        if (isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.left, ast.Name)
+                and test.left.id in none_params and isinstance(test.comparators[0], ast.Constant)
+                and test.comparators[0].value is None and isinstance(test.ops[0], (ast.Is, ast.IsNot))):
+            return isinstance(test.ops[0], ast.IsNot) != neg
+        return None
+
     _FRESH_CTORS = {"set", "frozenset", "dict", "list", "tuple", "sorted", "bytearray", "Counter", "defaultdict",
                     "OrderedDict", "deque", "reversed", "enumerate", "zip", "range", "map", "filter"}
 
@@ -174,6 +198,10 @@ class _CyChecker(_Checker):
         if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and (
                 e.func.id in self._FRESH_CTORS or e.func.id in self.fresh_helpers):
             return True
+        if (isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr in self._FRESH_CTORS
+                and isinstance(e.func.value, ast.Name) and e.func.value.id not in self.params
+                and e.func.value.id not in self.locals and self._module_of(e.func.value.id) == "collections"):
+            return True  # collections.Counter(), collections.deque(), ...
         return super()._is_fresh_expr(e)
 
     def returns_fresh(self) -> bool:
@@ -587,7 +615,8 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
     if not sigs:
         c.reasons.append("no calls observed")
         return c
-    sig = [t if rtypes.is_supported(t) else "Any" for t in sigs[0]["sig"]]
+    # None stays None: the guard checks `is None`, which lets the analysis skip `if p:` branches.
+    sig = [t if rtypes.is_supported(t) or t == "None" else "Any" for t in sigs[0]["sig"]]
     if kind == "method":
         sig[0] = "Any"
     c.signature = sig
@@ -595,7 +624,8 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
     for t in row.get("return_types", {}):
         rt = rtypes.unify(rt, t)
     c.return_type = rt if rt != "?" and rtypes.is_supported(rt, as_return=True) else "Any"
-    c.path = "plain" if kind == "function" and "Any" not in sig and c.return_type != "Any" else "object"
+    c.path = ("plain" if kind == "function" and "Any" not in sig and "None" not in sig and c.return_type != "Any"
+              else "object")
     if not row.get("return_types"):
         c.reasons.append("no return observed")
 
@@ -673,7 +703,9 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
                 continue
             _, cs, fresh, imps = ctx(lf)
             is_root = kind == "function" and key == root_key
-            chk = _CyChecker(lf.functions[name], lf, cs, None, {}, fresh, is_helper=not is_root, imported=imps)
+            nones = frozenset(p for p, t in zip(params, sig) if t == "None") if is_root else frozenset()
+            chk = _CyChecker(lf.functions[name], lf, cs, None, {}, fresh, is_helper=not is_root, imported=imps,
+                             none_params=nones)
             chk.run()
             seen_f[key] = chk
             prefix = "" if is_root else f"in {name}(): "

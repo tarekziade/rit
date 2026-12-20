@@ -195,6 +195,8 @@ def strategy(t, obs: dict, scale: float = 1.0):
         words = st.lists(st.sampled_from(["a", "the", "B", "42", "x-y", "é", " ", "\t", "\n", ".", ","]),
                          max_size=min(mx, 40)).map("".join)
         return st.one_of(ascii_txt, words, uni) if obs.get("ascii", True) else st.one_of(uni, ascii_txt, words)
+    if k == "None":
+        return st.none()
     if k == "opt":
         return st.one_of(st.none(), strategy(t[1], obs.get("inner", {}), scale))
     if k == "list":

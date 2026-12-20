@@ -956,9 +956,29 @@ the three LCS natives, it stops after one round** at no synthesis cost. With the
   `None` stemmer.
 - The rest is start-up: importing modules, loading the dataset, compiling regular expressions.
 
-The next gain on this workload therefore needs a wider subset, not more rounds: a locally created
-`Counter` used only as a counting dict, and calls on module-level compiled regex objects (Cython could
-call them as they are).
+The next gain on this workload therefore needed RiT to accept more code, not more rounds. The regular
+expressions turned out not to be the blocker: the Cython check already accepts calls on compiled
+patterns held in module globals. Two narrower gaps were:
+
+- **`collections.Counter()` wasn't recognised as a new object.** The bare `Counter()` was, but the
+  same constructor reached through the module name wasn't, so mutating the result counted as possible
+  aliasing. Constructors from `collections` now count as new objects either way.
+- **`tokenize` was blocked by a branch that never runs.** Every recorded call passes `stemmer=None`,
+  but `stemmer.stem()` inside `if stemmer:` was still checked. Cython signatures now keep `None` as a
+  type, the dispatcher's guard requires `is None` (a call with a real stemmer falls back to Python),
+  and the check skips the branches this makes dead: `if p:`, `if p is not None:` and their negations.
+  Validation needed one fix to go with it, a Hypothesis input generator for `None`.
+
+With both, Claude wrote Cython for the two functions (`--only _create_ngrams,tokenize`, which the
+cost model declines at 2,000 documents; $0.07 in total):
+- **`_create_ngrams`: 3.66×.**
+- **`tokenize`: 11.4×.** It replaced the three regex passes (substitute, split, filter) with one scan
+  over the lowercased text that cuts it into runs of `[a-z0-9]`. That's equivalent, since the original
+  only ever keeps tokens made of those characters. All 440 checks passed, Unicode included.
+
+End to end, with identical scores and every call of the five functions native, median of 5
+interleaved runs: **1.435 s in Python, 0.845 s with the three LCS natives, 0.677 s with all five**
+(2.1× against 1.7×).
 
 ## 5. Runtime interception: options evaluated
 
