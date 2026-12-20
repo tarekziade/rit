@@ -22,6 +22,9 @@
 * First-run profiling with cProfile can slow call-heavy programs 3–6×.
 * Generated extensions run with the application's privileges. The sandbox protects the build
   and validation steps, not the process that loads the result.
-* Tested on macOS (arm64). The Linux sandbox paths (bwrap/unshare) are implemented but untested
-  here.
+* Measured on macOS (arm64). The test suite also passes on Ubuntu 24.04 (arm64, in Docker),
+  under bwrap, and runs on every push in GitHub Actions (x86-64). On Linux, bwrap mounts the filesystem read-only and cuts the
+  network but, unlike the macOS profile, does not hide the home directory from reads. Where user
+  namespaces are refused (many containers, Ubuntu 24.04's default AppArmor policy), neither bwrap
+  nor `unshare` can start: RiT then warns and builds and validates unsandboxed.
 

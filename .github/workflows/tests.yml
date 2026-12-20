@@ -1,0 +1,36 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Rust and the sandbox
+        run: |
+          rustup toolchain install stable --profile minimal
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; allow them so the
+          # tests run under bwrap, as on a typical workstation.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install
+        run: |
+          uv venv --python 3.13 .venv
+          uv pip install -e '.[dev]'
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Lint
+        run: uvx ruff check .
+      - name: Sandbox in use
+        run: python -c "from rust_in_time import sandbox; m = sandbox.mechanism(); print(m); assert m == 'bwrap', m"
+      - name: Tests (manual provider, no model calls)
+        run: python -m pytest -q -rf tests
