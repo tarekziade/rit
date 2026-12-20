@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-20",
+  "machine": "Apple M5, CPython 3.13.11, Claude Code CLI (claude-opus-5-5)",
+  "timing": "median of 5 interleaved runs, plain `python` vs `rit run`, outputs compared",
+  "before": {
+    "note": "rit 5e679d0: no hot function eligible in any workload, nothing synthesised",
+    "eligible": {"td": 0, "nxw": 0, "sqlw": 0, "dfl": 0}
+  },
+  "after": {
+    "note": "fresh RIT_HOME, rit tune without --only",
+    "td":   {"python_s": 2.107, "rit_s": 2.094, "speedup": 1.01, "identical": true, "active": []},
+    "nxw":  {"python_s": 1.350, "rit_s": 1.008, "speedup": 1.34, "identical": true,
+             "active": [{"fn": "_single_source_shortest_path_basic", "backend": "cython", "speedup": 1.57,
+                         "usd": 0.032, "opt_seconds": 25.8}]},
+    "sqlw": {"python_s": 3.859, "rit_s": 3.896, "speedup": 0.99, "identical": true,
+             "active": [{"fn": "imt", "backend": "cython", "speedup": 1.34, "usd": 0.011, "opt_seconds": 9.6,
+                         "guard_fallbacks": "2131994 of 3871989 calls"}],
+             "rejected": [{"fn": "imt (second signature)", "speedup": 1.10, "usd": 0.03}]},
+    "dfl":  {"python_s": 1.802, "rit_s": 0.822, "speedup": 2.19, "identical": true,
+             "active": [{"fn": "SequenceMatcher.find_longest_match", "backend": "cython", "speedup": 9.04,
+                         "usd": 0.198, "opt_seconds": 53.4}]}
+  }
+}

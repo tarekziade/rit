@@ -16,17 +16,20 @@ inspection in the cache).
    side effects, aliasing mutation, recursion, generators...). For Cython, a purity analysis
    over any types: module-level functions and methods of module-level classes that read but
    never write `self`, arguments or globals. Objects they create themselves (`[]`, `set()`,
-   `collections.Counter()`, ...) may be mutated. When every recorded call passes `None` for an
+   `collections.Counter()`, `dict.fromkeys(...)`, ...) may be mutated, and module-level
+   namedtuple classes may be called. When every recorded call passes `None` for an
    argument, the guard requires `None` and branches such as `if stemmer:` are skipped by the
    analysis, since a call with a real value falls back to Python. Plus a cost model
-   (`expected runs × saving − optimisation cost`).
+   (`expected runs × saving − optimisation cost`, the cost being the provider's measured median
+   per attempt, 45 s before any measurement).
 3. **Synthesise** one candidate per strategy (`literal`, `optimized` in Rust; `cython`); the
    model writes only a pure `rit_impl`. For Rust it works over Rust values and all
    Python-object handling is fixed RiT code; for Cython a scanner enforces a memory-safe subset
    (no pointers, no manual memory, bounds/overflow checks forced on) and RiT appends a fixed
    dispatcher.
 4. **Build** offline in a sandbox; **validate** in a separate sandboxed process: recorded-input
-   replay, edge cases, Hypothesis, guard probes, purity/aliasing checks, N-version oracle
+   replay, edge cases, Hypothesis, guard probes, purity/aliasing checks (a cache the original fills on its first call is accepted if
+   the candidate leaves the same state), N-version oracle
    (methods and object units: pickled recorded inputs, checked against the real original);
    **benchmark** the full call path. Keep the fastest correct candidate above 1.2×. When two
    correct candidates win at different input sizes (a table DP on short inputs, a bit-parallel

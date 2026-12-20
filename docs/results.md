@@ -25,6 +25,10 @@ Not in the table, from the research log:
 - **Widening the Cython subset** (§4.17): with `collections.Counter()` and branches dead under a
   `None` guard accepted, ROUGE-L's `tokenize` (11.4×) and `_create_ngrams` (3.66×) went native too:
   1.435 s → 0.677 s end to end at 2,000 documents (2.1×), identical scores.
+- **Libraries RiT was not developed against** (§4.18): `rit tune`, without hand-picked functions, made
+  difflib **2.19×** and networkx **1.34×** faster end to end (identical output, $0.23 together);
+  sqlparse and textdistance stayed unchanged. Before the fixes this run prompted, nothing in the
+  four was eligible.
 - **`rit suggest`** (§4.13): 7 of the 13 benchmark functions got a faster pure-Python version
   (1.4×–1013×), for $0.59.
 - **SIMD, Metal and model kernels** (§4.15–§4.16): what pays off and what does not, measured.

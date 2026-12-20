@@ -980,6 +980,63 @@ End to end, with identical scores and every call of the five functions native, m
 interleaved runs: **1.435 s in Python, 0.845 s with the three LCS natives, 0.677 s with all five**
 (2.1× against 1.7×).
 
+### 4.18 Libraries RiT was not developed against (`benchmarks/unseen/`)
+
+Everything up to §4.17 was measured on code we had looked at. To check whether `rit tune` finds work on
+its own, we ran it with Claude, without `--only`, on four new libraries (textdistance, networkx,
+sqlparse and the standard library's difflib; 1.4–3.9 s each in plain Python).
+
+**Before (rit 5e679d0): nothing.** No hot function was eligible in any of the four, so nothing was
+sent to the model. Library code is classes holding state, and the blockers were specific:
+
+| workload | top hotspot | blocker |
+|---|---|---|
+| textdistance | `DamerauLevenshtein._pure_python_restricted` (1.5 s of 4.6 s) | calls `self.test_func`, a function stored on the object; `Base._ident` uses `*args` |
+| networkx | `_single_source_shortest_path_basic` (1.3 s of 2.7 s) | `dict.fromkeys(...)` not known to build a new dict, so writes to it looked like writes to shared data |
+| difflib | `SequenceMatcher.find_longest_match` (1.9 s of 3.4 s) | builds a `Match` namedtuple |
+| sqlparse | `get_tokens` (1.1 s) | a generator; most methods use `self` as a value |
+
+**Changes.** Each was found by this run:
+
+1. **`setuptools` is a dependency.** Without it, Cython cannot build on Python 3.12 and later, so
+   on a fresh install every Cython candidate failed, reported as "no correct Cython implementation".
+2. **Cython purity accepts `dict.fromkeys(...)` as a new dict**, and calls to a module-level class
+   made by `collections.namedtuple` and not subclassed (the profiler now records such globals as
+   `namedtuple`).
+3. **Validation accepts a change to an argument that a second call does not repeat**, if the
+   candidate leaves exactly the same state. networkx's `Graph.adj` is a `functools.cached_property`:
+   the first call stores it on the graph, which the validator read as the original mutating its
+   argument. Re-running such a call after a fallback is harmless; a change that grows with each
+   call is still rejected.
+4. **The cost model uses measured synthesis costs for Cython units too.** The Cython path always
+   assumed 85 s per attempt, while the Rust path used the provider's measured median. Across 37
+   measured Claude runs an attempt costs a median of 19–24 s (90% under ~50 s), so the default
+   before any measurement is now 45 s (30 s synthesis, 15 s build and validation). Before this,
+   difflib's `find_longest_match`, estimated to save 1.6 s of a 5 s run, was declined.
+
+**After (fresh `RIT_HOME`, `rit tune` without `--only`):**
+
+| workload | Python | RiT | end to end | natives (per-call speedup) | cost |
+|---|---|---|---|---|---|
+| difflib | 1.802 s | 0.822 s | **2.19×** | `SequenceMatcher.find_longest_match`, Cython method (9.04×) | $0.20, 53 s |
+| networkx | 1.350 s | 1.008 s | **1.34×** | `_single_source_shortest_path_basic`, Cython (1.57×) | $0.03, 26 s |
+| sqlparse | 3.859 s | 3.896 s | 0.99× | `imt`, Cython (1.34×), but 55% of calls fail the type guard | $0.04 |
+| textdistance | 2.107 s | 2.094 s | 1.01× | none eligible | $0 |
+
+Median of 5 interleaved runs; every output identical to Python's.
+
+**What this says.** RiT now finds work on its own in two of four unseen libraries, and difflib's
+gain applies to every program that diffs with the standard library. The other two show the next
+limits:
+
+- **One signature per function.** sqlparse's `imt` is called with four different combinations of
+  `None` and objects. The native serves one; the rest fall back, and the dispatch overhead cancels
+  the gain. A second native for the next most frequent signature was rejected at 1.10×.
+- **Callables stored on `self`, and `*args`.** textdistance's algorithms are configured by
+  functions held on the instance (`self.test_func`) and reach their core through `*args` wrappers.
+  Supporting either means guarding on the identity of the stored function, a larger change.
+- **Generators** stay out (sqlparse's lexer), as found for NLTK in §4.12.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
