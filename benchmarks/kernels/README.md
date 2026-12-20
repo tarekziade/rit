@@ -107,3 +107,67 @@ In order of measured payoff:
 3. **GPU kernels as an opt-in strategy for integer, data-parallel functions**, chosen per call by
    input size, with the CPU version below the break-even point. Float GPU kernels only under an
    explicit tolerance policy, which RiT does not have and which would give up exact equality.
+
+## ROUGE-L's LCS: function boundary, algorithm and SIMD (`lcs_bench.py`)
+
+Question: for a real metric, which combination of *where to cut* (the function RiT replaces), *which
+algorithm* and *SIMD* is fastest, and would RiT find it? Inputs: the first 2,000 CNN/DailyMail test
+documents, tokenized by `rouge_score` (2,000 whole-text pairs for `rougeL`, 18,468 sentence pairs for
+`rougeLsum`), plus random Zipf-distributed token lists of 256 to 4,096 tokens. `kern/src/lcs.rs` holds
+the variants. Every variant returns exactly what `rouge_score` returns, on every pair (`exact` in
+`results-lcs.json`).
+
+```sh
+HF_DATASETS_OFFLINE=1 .venv/bin/python lcs_bench.py 2000   # needs rouge_score, datasets, the cached test split
+```
+
+The real pairs are short: the shorter text has 37 tokens at the median, 56 at the 90th percentile, 103
+at most, and 95% fit in one 64-bit word.
+
+| LCS length over the 2,000 `rougeL` pairs | ms |
+|---|---|
+| Python `_lcs_table(...)[-1][-1]` | 247.1 |
+| Rust table returned to Python (the function RiT replaces today) | 26.3 |
+| Rust DP, length only | 14.7 |
+| Rust bit-parallel, one call per pair | 9.6 |
+| Rust bit-parallel, one batch call for all pairs | 10.2 |
+| Rust bit-parallel, batch, NEON two pairs per vector | 9.8 |
+| converting the token lists into Rust, nothing else | 1.7 |
+
+| `lcs_ind` over the 18,468 `rougeLsum` sentence pairs | ms |
+|---|---|
+| Python | 293.8 |
+| Rust DP + backtrack (RiT's literal translation) | 30.9 |
+| Rust bit-parallel rows + backtrack | 36.0 |
+
+| long pairs, per call | 256 tokens | 1,024 | 4,096 |
+|---|---|---|---|
+| Python `_lcs_table` | 2.74 ms | 56.6 ms | — |
+| Rust table returned | 0.21 ms | 3.06 ms | 181.9 ms |
+| Rust DP, length only | 0.107 ms | 1.64 ms | 28.4 ms |
+| Rust bit-parallel, length | 0.015 ms | 0.071 ms | 0.387 ms |
+| Rust DP `lcs_ind` | 0.107 ms | 1.61 ms | 30.6 ms |
+| Rust bit-parallel `lcs_ind` | 0.019 ms | 0.092 ms | 0.532 ms |
+
+| end to end: `RougeScorer(["rougeL", "rougeLsum"]).score` on 2,000 documents | ms | scores |
+|---|---|---|
+| Python | 692.7 | — |
+| RiT today: Rust `_lcs_table` (table returned) and Rust `lcs_ind` | 197.2 | identical |
+| `_score_lcs` on Rust DP length, Rust `lcs_ind` | 187.5 | identical |
+| `_score_lcs` on bit-parallel length, bit-parallel `lcs_ind` | 186.2 | identical |
+
+Under cProfile, after those swaps the LCS work is about 16% of what is left; `rouge_score`'s tokenizer
+is about 66%, mostly 480,000 calls to a compiled regex's `match`.
+
+### What this says
+
+1. **The best combination depends on input size.** On short real sentences the bit-parallel algorithm
+   gains 1.5× over the DP for the length and *loses* for `lcs_ind`: interning the token strings costs
+   more than the DP it saves. From 256 tokens it wins, and more so as length grows: 7–73× for the length, 6–57× for `lcs_ind`.
+2. **SIMD adds nothing here.** Packing two pairs per NEON vector, and batching all pairs into one call,
+   left the time unchanged: on short pairs the cost is hashing strings, not the bit loop.
+3. **Where RiT cuts matters as much as the algorithm.** Returning the whole table nearly doubles the
+   time on real pairs (26.3 vs 14.7 ms), and takes 6.4× as long as the length-only DP at 4,096 tokens. The caller only reads
+   `[-1][-1]`, but RiT can't replace `_score_lcs` with Rust because it builds a `Score` namedtuple.
+4. **After the first swap, the bottleneck moves.** End to end, RiT's existing Rust already took 692 ms
+   to 197 ms; the best LCS combination saves only another 11 ms, because tokenization now dominates.

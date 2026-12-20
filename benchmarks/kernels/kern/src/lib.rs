@@ -3,6 +3,8 @@
 use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 
+mod lcs;
+
 fn sl<'a, T: pyo3::buffer::Element>(b: &'a PyBuffer<T>) -> &'a [T] {
     assert!(b.is_c_contiguous());
     unsafe { &*b.as_slice_ptr().expect("contiguous").as_ptr() }
@@ -192,5 +194,6 @@ fn kern(m: &Bound<'_, PyModule>) -> PyResult<()> {
         wrap_pyfunction!(hist_list, m)?, wrap_pyfunction!(hist_buf, m)?,
         wrap_pyfunction!(primes_trial, m)?, wrap_pyfunction!(primes_sieve, m)?,
     ] { m.add_function(f)?; }
+    lcs::register(m)?;
     Ok(())
 }

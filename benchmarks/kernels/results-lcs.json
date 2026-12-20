@@ -1,0 +1,77 @@
+{
+ "n_docs": 2000,
+ "rougeL_pairs": 2000,
+ "rougeL_shorter_len_median_p90_max": [
+  37,
+  56,
+  103
+ ],
+ "rougeL_fraction_one_word": 0.948,
+ "rougeLsum_sentence_pairs": 18468,
+ "exact": {
+  "lcs_table_list": true,
+  "lcs_len_dp": true,
+  "lcs_len_bits": true,
+  "lcs_len_bits_batch": true,
+  "lcs_len_bits_batch_neon": true,
+  "lcs_ind_dp": true,
+  "lcs_ind_bits": true
+ },
+ "corpus_ms": {
+  "len: python _lcs_table(...)[-1][-1]": 247.07,
+  "len: rust table returned to Python (RiT's boundary today)": 26.26,
+  "len: rust DP, length only": 14.7,
+  "len: rust bit-parallel, per call": 9.61,
+  "len: rust bit-parallel, one batch call": 10.19,
+  "len: rust bit-parallel, batch, NEON 2 pairs/vector": 9.77,
+  "len: conversion only (list[str] x2 into Rust)": 1.65,
+  "ind: python lcs_ind": 293.77,
+  "ind: rust DP + backtrack (RiT literal)": 30.91,
+  "ind: rust bit-parallel rows + backtrack": 36.04
+ },
+ "long_ms": {
+  "256": {
+   "python _lcs_table": 2.738,
+   "python lcs_ind": 2.713,
+   "rust table returned": 0.212,
+   "rust DP length": 0.107,
+   "rust bit-parallel length": 0.015,
+   "rust DP lcs_ind": 0.107,
+   "rust bit-parallel lcs_ind": 0.019
+  },
+  "1024": {
+   "python _lcs_table": 56.594,
+   "python lcs_ind": 56.136,
+   "rust table returned": 3.06,
+   "rust DP length": 1.641,
+   "rust bit-parallel length": 0.071,
+   "rust DP lcs_ind": 1.61,
+   "rust bit-parallel lcs_ind": 0.092
+  },
+  "4096": {
+   "rust table returned": 181.933,
+   "rust DP length": 28.437,
+   "rust bit-parallel length": 0.387,
+   "rust DP lcs_ind": 30.551,
+   "rust bit-parallel lcs_ind": 0.532
+  }
+ },
+ "end_to_end": {
+  "python (rouge_score as is)": {
+   "ms": 692.7,
+   "identical_scores": true
+  },
+  "RiT today: rust _lcs_table (table returned) + rust lcs_ind DP": {
+   "ms": 197.2,
+   "identical_scores": true
+  },
+  "boundary moved: _score_lcs on rust DP length + rust lcs_ind DP": {
+   "ms": 187.5,
+   "identical_scores": true
+  },
+  "best: _score_lcs on bit-parallel length + bit-parallel lcs_ind": {
+   "ms": 186.2,
+   "identical_scores": true
+  }
+ }
+}

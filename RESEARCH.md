@@ -850,6 +850,37 @@ and rotary layers as replaceable by Hub kernels, but its 5.27.1 mapping has no M
   position 11. A model-kernel validator needs tolerances and recorded references (integration test
   expectations, MIC contracts), not RiT's exact equality.
 
+### 4.17 Picking the best combination: ROUGE-L's LCS
+
+Details in [`benchmarks/kernels/README.md`](benchmarks/kernels/README.md#rouge-ls-lcs-function-boundary-algorithm-and-simd-lcs_benchpy).
+On the 2,000 first CNN/DailyMail test documents, every variant exact against `rouge_score`:
+
+- **Algorithm by input size.** Bit-parallel LCS (64 table cells per word operation) gains 1.5× over
+  the DP on the real, short pairs (median 37 tokens) for the length, loses for `lcs_ind`, and wins by
+  7–73× from 256 to 4,096 tokens (6–57× for `lcs_ind`). On short pairs, interning the token strings is the cost.
+- **SIMD adds nothing**: two pairs per NEON vector, or one batch call, left the time unchanged.
+- **The function boundary matters**: RiT's `_lcs_table` returns the whole table, which nearly doubles
+  the time (26.3 vs 14.7 ms on real pairs; 182 vs 28 ms at 4,096 tokens), because the caller
+  that only needs the last cell (`_score_lcs`) builds a namedtuple and is not eligible for Rust.
+- **The bottleneck moves**: end to end, RiT already went from 692 to 197 ms; the best combination
+  reaches 186 ms. Tokenization regexes are now about 66% of what is left.
+
+What "RiT picks the best combination" would take, from §4.15–§4.17:
+
+1. **Select per input size, not once per function.** Record the distribution of input sizes, benchmark
+   each validated candidate per size bucket, and install a dispatcher that chooses by size, as the
+   guards already choose by type. Here: DP below about 64 tokens, bit-parallel above.
+2. **Offer the model a menu of techniques in the `optimized` prompt**: bit-parallel and word-level
+   tricks, range-guarded integer narrowing (§4.15), layouts that keep each SIMD lane on its own
+   output, and an explicit "keep Python's evaluation order for floats".
+3. **Specialize at the call site** when a caller uses only part of a hot function's result
+   (`_lcs_table(...)[-1][-1]`), or let Cython take the caller (`_score_lcs`) whole.
+4. **Re-profile after installing**, so the next hotspot (here the tokenizer) gets its turn, and stop
+   when the remaining Python share is too small to pay for synthesis.
+5. **Leave GPU kernels and cross-call batching out of the default search.** They paid off only for
+   large integer data-parallel work (§4.15) and model prefill (§4.16), and batching changes the
+   caller.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
