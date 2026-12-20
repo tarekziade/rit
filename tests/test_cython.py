@@ -169,3 +169,16 @@ def test_benchmark_against_installed_helpers(rit_home, tmp_path):
     assert out.stdout == python_out(script)
     for m in helper + unit:
         cache.remove(m["key"])
+
+
+def test_cache_filling_argument_end_to_end(rit_home):
+    """degree_span reads g.adj, a functools.cached_property: the first call adds it to the graph. A
+    change that a second call does not repeat is accepted if the candidate leaves the same state."""
+    script = REPO / "tests" / "data" / "cycache.py"
+    rit("profile", str(script), env=ENV)
+    p = rit("optimize", str(script), "--provider", f"manual:{REPO / 'tests' / 'manual_cy'}",
+            "--strategies", "cython", "--only", "degree_span", env=ENV)
+    es = [m for m in cache.all_entries() if m["qualname"] == "degree_span"]
+    assert es and es[0]["status"] == "active", (p.stderr, es and es[0].get("reason"))
+    assert es[0]["validation"]["counts"].get("idempotent_state_changes", 0) > 0
+    assert rit("run", str(script)).stdout == python_out(script)

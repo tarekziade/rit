@@ -10,7 +10,10 @@ Checks, for every input:
 * the original and the candidate's ``raw`` entry point give strictly equal results (a candidate
   declining an input, i.e. falling back, is fine; returning a different value is not);
 * **purity**: the pickled arguments (including ``self``) are byte-identical before and after the
-  call, for the original (otherwise the unit is unsuitable) and for the candidate;
+  call, for the original (otherwise the unit is unsuitable) and for the candidate. One exception: a
+  change the original makes on the first call only (a cache it fills, such as a
+  ``functools.cached_property``) is accepted when a second call changes nothing more and the
+  candidate leaves byte-identical state;
 
 on recorded inputs, edge values and Hypothesis-generated values of the plain-typed parameters
 (object parameters, ``self`` included, are taken from recorded inputs). Then the dispatcher is
@@ -90,9 +93,18 @@ class ObjValidator:
         if kind == "timeout":
             self.counts["skipped_timeout"] += 1
             return True
-        if pickle.dumps(a_py, protocol=5) != before:
-            self.impure = "the original mutates its arguments or self (state differs after the call)"
-            return self._fail(origin, a_py, self.impure)
+        settled = None
+        after = pickle.dumps(a_py, protocol=5)
+        if after != before:
+            # A first call may fill a cache on an argument (functools.cached_property, a memo dict):
+            # accepted only if a second call changes nothing more, so re-running the call after a
+            # fallback is harmless, and the candidate must then leave exactly the same state.
+            k2, _ = call_with_timeout(self.ref, a_py, self.timeout)
+            if k2 == "timeout" or pickle.dumps(a_py, protocol=5) != after:
+                self.impure = "the original mutates its arguments or self (state differs after the call)"
+                return self._fail(origin, a_py, self.impure)
+            settled = after
+            self.counts["idempotent_state_changes"] = self.counts.get("idempotent_state_changes", 0) + 1
         self.counts["checked"] += 1
         a_n = pickle.loads(blob)
         before_n = pickle.dumps(a_n, protocol=5)
@@ -106,8 +118,11 @@ class ObjValidator:
             nk, nv = "exc", e
         except Exception as e:  # noqa: BLE001
             nk, nv = "exc", e
-        if pickle.dumps(a_n, protocol=5) != before_n:
+        after_n = pickle.dumps(a_n, protocol=5)
+        if settled is None and after_n != before_n:
             return self._fail(origin, a_n, "candidate mutated its arguments or self")
+        if settled is not None and after_n != settled:
+            return self._fail(origin, a_n, "candidate left its arguments or self in a different state than the original")
         if kind == "exc":
             self.counts["python_exceptions"] += 1
             if nk == "ok":

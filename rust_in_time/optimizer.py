@@ -490,7 +490,7 @@ def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provide
 
     s = settings()
     units = select_units({**prof, "functions": [r for r in prof["functions"] if not r.get("projection")]}, s,
-                         only=opts.only)
+                         only=opts.only, provider=opts.provider)
     report["cython_units"] = [u.to_json() for u in units]
     # Units the Rust backend did not take: methods, object-taking functions, and plain-typed
     # functions that use constructs outside the Rust subset (lambdas, Counter, generators...).

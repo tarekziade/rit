@@ -165,9 +165,17 @@ def _referenced_globals(fn) -> dict:
                              "file": v.__code__.co_filename}
             elif isinstance(v, types.ModuleType):
                 out[name] = {"kind": "module", "module": v.__name__}
+            elif _is_plain_namedtuple(v):
+                out[name] = {"kind": "namedtuple", "type": v.__name__}
             else:
                 out[name] = {"kind": "other", "type": type(v).__name__}
     return out
+
+
+def _is_plain_namedtuple(v) -> bool:
+    """A class made by collections.namedtuple and not subclassed: calling it only builds a tuple."""
+    return (isinstance(v, type) and v.__bases__ == (tuple,) and isinstance(getattr(v, "_fields", None), tuple)
+            and hasattr(v, "_make") and type(v) is type)
 
 
 def _all_names(code) -> set:

@@ -656,8 +656,8 @@ CONVERSION_COST_PER_ELEMENT = 15e-9   # strict extraction of one list/dict eleme
 # seconds, before RiT has measured anything. Replaced by the median of measured
 # costs from the cache once available (see measured_strategy_cost).
 DEFAULT_SYNTH_SECONDS = {"manual": 0.0, "ollama": 120.0}
-DEFAULT_SYNTH_SECONDS_REMOTE = 60.0
-DEFAULT_BUILD_VALIDATE_SECONDS = 25.0
+DEFAULT_SYNTH_SECONDS_REMOTE = 30.0
+DEFAULT_BUILD_VALIDATE_SECONDS = 15.0
 
 
 def strategy_cost(provider: str | None) -> float:

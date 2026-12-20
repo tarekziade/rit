@@ -74,12 +74,15 @@ def report(pd: Path, strategies: tuple | None = None) -> str:
     out.append("")
     out.append("Hot Python functions (self time = Python overhead RiT could remove):")
     out.append(f"  {'self':>8} {'incl':>8} {'calls':>9}  {'function':40s} verdict")
-    cands = {c.fid: c for c in select_candidates(prof, s, limit=60)}
+    from .cli import conf
+
+    provider = conf("provider")
+    cands = {c.fid: c for c in select_candidates(prof, s, limit=60, provider=provider)}
     units: dict = {}
     if use_cython:
         from .cython_candidates import select_units
 
-        for u in select_units(prof, s, limit=60):
+        for u in select_units(prof, s, limit=60, provider=provider):
             units.setdefault(u.fid, []).append(u)
     for row in prof["functions"][:15]:
         verdict = _verdict(cands.get(row["id"]), units.get(row["id"], []))

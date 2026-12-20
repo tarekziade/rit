@@ -198,11 +198,21 @@ class _CyChecker(_Checker):
         if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and (
                 e.func.id in self._FRESH_CTORS or e.func.id in self.fresh_helpers):
             return True
+        if (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id not in self.params
+                and e.func.id not in self.locals and self.consts.get(e.func.id, {}).get("kind") == "namedtuple"):
+            return True  # a namedtuple class builds a new tuple
+        if self._is_dict_fromkeys(e):
+            return True
         if (isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr in self._FRESH_CTORS
                 and isinstance(e.func.value, ast.Name) and e.func.value.id not in self.params
                 and e.func.value.id not in self.locals and self._module_of(e.func.value.id) == "collections"):
             return True  # collections.Counter(), collections.deque(), ...
         return super()._is_fresh_expr(e)
+
+    def _is_dict_fromkeys(self, e: ast.AST) -> bool:
+        return (isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "fromkeys"
+                and isinstance(e.func.value, ast.Name) and e.func.value.id == "dict"
+                and "dict" not in self.params and "dict" not in self.locals and "dict" not in self.consts)
 
     def returns_fresh(self) -> bool:
         rets = [n.value for n in ast.walk(self.f) if isinstance(n, ast.Return)]
@@ -239,10 +249,14 @@ class _CyChecker(_Checker):
                 g = self.consts.get(name, {})
                 if name in PURE_NAMES and g.get("kind") != "const":
                     pass
+                elif g.get("kind") == "namedtuple" and self.facts.assign_counts.get(name, 0) == 1:
+                    self.used_objects.add(name)
                 else:
                     self.reject(f"call to unsupported function '{name}'", node)
         elif isinstance(fn, ast.Attribute):
             attr, recv = fn.attr, fn.value
+            if self._is_dict_fromkeys(node):
+                return
             if self.self_name and isinstance(recv, ast.Name) and recv.id == self.self_name:
                 if attr in self.methods:
                     self.method_deps.add(attr)
@@ -302,7 +316,7 @@ class _CyChecker(_Checker):
                 return
         if g.get("kind") == "const":
             self.used_consts.add(n)
-        elif g.get("kind") in ("other", "module"):
+        elif g.get("kind") in ("other", "module", "namedtuple"):
             self.used_objects.add(n)
         elif g.get("kind") == "function":
             self.reject(f"reference to function '{n}' from another module", node)
@@ -527,7 +541,7 @@ def _norm_module(mod: str | None) -> str:
     return "__main__" if mod in (None, "__main__") else mod
 
 
-def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 85.0,
+def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 45.0,
                  file_globals: dict | None = None, receiver: str | None = None) -> CyCandidate:
     """Analyse one function or method. ``file_globals``: realpath -> recorded globals of that file.
 
@@ -894,8 +908,12 @@ def _subclass_receivers(row: dict, min_share: float = 0.2, limit: int = 3) -> li
 
 
 def select_units(profile: dict, s: Settings, limit: int = 60, only: list | None = None,
-                 per_strategy_cost: float = 85.0) -> list[CyCandidate]:
-    """Analyse hot functions and methods; mark units subsumed by a selected outer unit."""
+                 per_strategy_cost: float | None = None, provider: str | None = None) -> list[CyCandidate]:
+    """Analyse hot functions and methods; mark units subsumed by a selected outer unit. The cost of one
+    synthesis is the provider's measured median (the same estimate as the Rust path), 45 s before any."""
+    if per_strategy_cost is None:
+        from .candidates import strategy_cost
+        per_strategy_cost = strategy_cost(provider)
     total = busy_time(profile)
     only = set(only or ())
     out, rows = [], {}
