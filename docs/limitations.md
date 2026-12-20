@@ -8,8 +8,11 @@
   function or a staticmethod that calls nothing but builtins), and `*args` only in such a
   function. Tensors are out for both: LLM decoding is not accelerated, its Python overhead
   lives in `nn.Module` methods.
-* Functions in the `__main__` script do not get their module globals recorded, so one that
-  reads a module constant is rejected; the same code in an imported module is fine.
+* An *object* stored on `self` and called (`self.tokenizer(text)`) is not supported: the native
+  code may run a call twice (fallback, shadow checks), so the callee would have to be proven free
+  of side effects, and the two cases met so far are not (spaCy's tokenizer updates its vocabulary,
+  tldextract loads and memoizes the suffix list). Both also spend their time inside the call, which
+  compiling the caller would not change (RESEARCH.md §4.18).
 * Safe Cython relies on a scanner plus forced compiler checks for memory safety, a weaker
   guarantee than Rust's language-level one.
 * Validation is testing, not proof. Expensive natives that are called rarely get almost no

@@ -1098,6 +1098,21 @@ The datatrove run also showed a `rit tune` bug: `parse_list`, skipped because it
 cannot be pickled, counted as a new rejection in every round, so tune never converged and profiled
 the 13-minute pipeline twice more for nothing. A skipped unit no longer counts.
 
+**Two remaining gaps, examined.**
+
+- **Functions of the `__main__` script had no module globals recorded**, so any that read a module
+  constant was rejected. The script ran in a module object dropped when it finished, and its
+  functions were freed before the profiler looked for them. RiT now keeps the namespace (and
+  `runpy`'s copy for `-m` targets) until the profile is written. Fixed.
+- **Objects stored on `self`** (datatrove's last blockers) stay out, on purpose. spaCy's
+  `Language.make_doc` is a length check around `self.tokenizer(text)`, a Cython extension type
+  that adds to the shared vocabulary; the 4.1 s cProfile charges to `make_doc` is most likely the
+  tokenizer itself, since calls through an extension type's `tp_call` are not profiled separately.
+  datatrove's URL filter calls `self.tldextractor(url)`, whose first call loads the public-suffix
+  list from a file cache or over HTTP and memoizes it on the object. Supporting either needs a proof
+  that the call has no side effects (the native code may run it twice), which both fail, and the
+  time is inside the callee, so compiling the caller around an opaque call would gain nothing.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
