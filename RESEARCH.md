@@ -807,6 +807,31 @@ program.
 Profiling also crashed `rit report`: dill's `Pickler` class body has `save.__doc__ = ...`,
 which was read as rebinding `save()`. Attribute and subscript targets now bind no name.
 
+### 4.15 SIMD, library kernels and Metal on the numeric benchmarks
+
+Measured on Apple Silicon, 2026-12-20; details, both runs' raw rows and the reproduction steps are in
+[`benchmarks/kernels/`](benchmarks/kernels/README.md). Six benchmark functions, each as RiT's Rust
+(lists in and out), the same loop on numpy buffers, explicit NEON, numpy (Accelerate), and MLX Metal
+kernels; exactness checked with `==` against Python.
+
+- **Conversion dominates O(n) functions.** List ↔ native conversion is 83–94% of RiT's time on
+  `moving_average`, `blur` and `histogram`. Building a 2M-element result list alone costs 24 ms
+  against 2.8 ms of compute. Keeping `blur`'s grid native across its 25 calls is 16× faster than
+  converting every call.
+- **Explicit SIMD adds little over LLVM's auto-vectorization.** NEON on `i64` matched the scalar loop.
+  Narrowing to `i32` under a range guard doubled the lanes and halved the time.
+- **Bit-exact SIMD works across outputs, not within a reduction.** BLAS `matmul` (rel. error 1e-16),
+  `cumsum` and `convolve` all fail `==`. Two apparent exact matches (`convolve`, an `f32` GPU histogram)
+  failed on random data.
+- **Metal wins only for large integer data-parallel work:** 5.5× over the best CPU code on
+  `count_inversions` at n = 30,000, 4.8× over trial division on `count_primes` at 3M, exact in both.
+  Launch plus sync costs about 0.5 ms, and Apple GPUs have no `f64`, so float kernels never match
+  Python. An algorithm change beat the GPU wherever one existed (the sieve by 4.6×).
+
+Consequence: zero-copy numpy input is the prerequisite for any of these gains reaching a user, then
+range-guarded integer narrowing; GPU kernels only as an opt-in strategy for integer data-parallel
+functions above a size threshold.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |

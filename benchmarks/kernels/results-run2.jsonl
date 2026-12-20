@@ -1,0 +1,75 @@
+{"func": "overhead", "size": 1024, "variant": "MLX GPU: one tiny op, launch + sync", "ms": 0.477, "exact": null, "note": ""}
+{"func": "overhead", "size": 1, "variant": "PyO3 call with a 1-element list", "ms": 0.0, "exact": null, "note": ""}
+{"func": "convert", "size": 10000, "variant": "list[float] -> Rust Vec<f64> (PyO3)", "ms": 0.019, "exact": null, "note": ""}
+{"func": "convert", "size": 10000, "variant": "list[int] -> Rust Vec<i64> (PyO3)", "ms": 0.033, "exact": null, "note": ""}
+{"func": "convert", "size": 10000, "variant": "list[float] -> numpy f64", "ms": 0.157, "exact": null, "note": ""}
+{"func": "convert", "size": 10000, "variant": "Rust Vec<f64> -> list[float]", "ms": 0.067, "exact": null, "note": ""}
+{"func": "convert", "size": 10000, "variant": "numpy f32 -> MLX GPU array", "ms": 0.002, "exact": null, "note": ""}
+{"func": "convert", "size": 10000, "variant": "sum(list) in Python (reference loop)", "ms": 0.012, "exact": null, "note": ""}
+{"func": "convert", "size": 2000000, "variant": "list[float] -> Rust Vec<f64> (PyO3)", "ms": 4.129, "exact": null, "note": ""}
+{"func": "convert", "size": 2000000, "variant": "list[int] -> Rust Vec<i64> (PyO3)", "ms": 7.156, "exact": null, "note": ""}
+{"func": "convert", "size": 2000000, "variant": "list[float] -> numpy f64", "ms": 20.78, "exact": null, "note": ""}
+{"func": "convert", "size": 2000000, "variant": "Rust Vec<f64> -> list[float]", "ms": 19.441, "exact": null, "note": ""}
+{"func": "convert", "size": 2000000, "variant": "numpy f32 -> MLX GPU array", "ms": 0.134, "exact": null, "note": ""}
+{"func": "convert", "size": 2000000, "variant": "sum(list) in Python (reference loop)", "ms": 2.398, "exact": null, "note": ""}
+{"func": "matmul", "size": 64, "variant": "python", "ms": 4.221, "exact": true, "note": ""}
+{"func": "matmul", "size": 64, "variant": "rust from lists (RiT path, autovectorized)", "ms": 0.077, "exact": true, "note": ""}
+{"func": "matmul", "size": 64, "variant": "rust on numpy buffers (no conversion)", "ms": 0.027, "exact": true, "note": ""}
+{"func": "matmul", "size": 64, "variant": "numpy @ (Accelerate BLAS, f64)", "ms": 0.003, "exact": false, "note": "rel err 2.7e-16"}
+{"func": "matmul", "size": 64, "variant": "numpy @ incl. list->array", "ms": 0.116, "exact": null, "note": ""}
+{"func": "matmul", "size": 64, "variant": "MLX GPU f32 (data on GPU)", "ms": 0.51, "exact": false, "note": "rel err 5.8e-04"}
+{"func": "matmul", "size": 64, "variant": "MLX GPU f32 incl. list->GPU", "ms": 0.31, "exact": false, "note": ""}
+{"func": "matmul", "size": 240, "variant": "python", "ms": 248.725, "exact": true, "note": ""}
+{"func": "matmul", "size": 240, "variant": "rust from lists (RiT path, autovectorized)", "ms": 2.289, "exact": true, "note": ""}
+{"func": "matmul", "size": 240, "variant": "rust on numpy buffers (no conversion)", "ms": 1.552, "exact": true, "note": ""}
+{"func": "matmul", "size": 240, "variant": "numpy @ (Accelerate BLAS, f64)", "ms": 0.059, "exact": false, "note": "rel err 1.4e-16"}
+{"func": "matmul", "size": 240, "variant": "numpy @ incl. list->array", "ms": 1.429, "exact": null, "note": ""}
+{"func": "matmul", "size": 240, "variant": "MLX GPU f32 (data on GPU)", "ms": 0.556, "exact": false, "note": "rel err 5.4e-04"}
+{"func": "matmul", "size": 240, "variant": "MLX GPU f32 incl. list->GPU", "ms": 1.704, "exact": false, "note": ""}
+{"func": "matmul", "size": 512, "variant": "rust from lists (RiT path, autovectorized)", "ms": 18.84, "exact": true, "note": ""}
+{"func": "matmul", "size": 512, "variant": "rust on numpy buffers (no conversion)", "ms": 15.325, "exact": true, "note": ""}
+{"func": "matmul", "size": 512, "variant": "numpy @ (Accelerate BLAS, f64)", "ms": 0.655, "exact": false, "note": "rel err 1.3e-16"}
+{"func": "matmul", "size": 512, "variant": "numpy @ incl. list->array", "ms": 7.3, "exact": null, "note": ""}
+{"func": "matmul", "size": 512, "variant": "MLX GPU f32 (data on GPU)", "ms": 0.655, "exact": false, "note": "rel err 5.4e-04"}
+{"func": "matmul", "size": 512, "variant": "MLX GPU f32 incl. list->GPU", "ms": 6.388, "exact": false, "note": ""}
+{"func": "blur x25", "size": 400, "variant": "python", "ms": 231.617, "exact": true, "note": ""}
+{"func": "blur x25", "size": 400, "variant": "rust from lists, per call (RiT path)", "ms": 40.521, "exact": true, "note": ""}
+{"func": "blur x25", "size": 400, "variant": "rust, data stays native across 25 iterations", "ms": 2.551, "exact": true, "note": ""}
+{"func": "blur x25", "size": 400, "variant": "numpy slices (f64)", "ms": 6.503, "exact": true, "note": ""}
+{"func": "blur x25", "size": 400, "variant": "MLX GPU f32, stays on GPU", "ms": 4.133, "exact": false, "note": "rel err 2.2e-07"}
+{"func": "blur x25", "size": 2000, "variant": "rust from lists, per call (RiT path)", "ms": 1387.699, "exact": true, "note": ""}
+{"func": "blur x25", "size": 2000, "variant": "rust, data stays native across 25 iterations", "ms": 81.107, "exact": true, "note": ""}
+{"func": "blur x25", "size": 2000, "variant": "numpy slices (f64)", "ms": 198.814, "exact": true, "note": ""}
+{"func": "blur x25", "size": 2000, "variant": "MLX GPU f32, stays on GPU", "ms": 58.279, "exact": false, "note": "rel err 2.2e-07"}
+{"func": "count_inversions", "size": 3000, "variant": "python", "ms": 98.718, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 3000, "variant": "rust from list, O(n^2) (RiT literal)", "ms": 0.294, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 3000, "variant": "rust on buffer, scalar loop", "ms": 0.284, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 3000, "variant": "rust NEON i64 (2 lanes)", "ms": 0.271, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 3000, "variant": "rust NEON i32 (4 lanes, range-guarded)", "ms": 0.146, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 3000, "variant": "numpy per row", "ms": 1.654, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 3000, "variant": "Metal kernel, 1 thread per i (data on GPU)", "ms": 0.646, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 3000, "variant": "(reference: sorted(xs), the O(n log n) route)", "ms": 0.094, "exact": null, "note": ""}
+{"func": "count_inversions", "size": 30000, "variant": "rust from list, O(n^2) (RiT literal)", "ms": 28.054, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 30000, "variant": "rust on buffer, scalar loop", "ms": 27.935, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 30000, "variant": "rust NEON i64 (2 lanes)", "ms": 27.35, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 30000, "variant": "rust NEON i32 (4 lanes, range-guarded)", "ms": 13.483, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 30000, "variant": "numpy per row", "ms": 57.299, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 30000, "variant": "Metal kernel, 1 thread per i (data on GPU)", "ms": 2.594, "exact": true, "note": ""}
+{"func": "count_inversions", "size": 30000, "variant": "(reference: sorted(xs), the O(n log n) route)", "ms": 0.918, "exact": null, "note": ""}
+{"func": "moving_average", "size": 2000000, "variant": "python", "ms": 107.342, "exact": true, "note": ""}
+{"func": "moving_average", "size": 2000000, "variant": "rust from list (RiT path, sequential)", "ms": 28.29, "exact": true, "note": ""}
+{"func": "moving_average", "size": 2000000, "variant": "rust on buffer, sequential, result not returned", "ms": 2.555, "exact": null, "note": ""}
+{"func": "moving_average", "size": 2000000, "variant": "numpy cumsum (different rounding)", "ms": 5.979, "exact": false, "note": "rel err 3.0e-12"}
+{"func": "moving_average", "size": 2000000, "variant": "numpy convolve", "ms": 12.354, "exact": true, "note": "rel err 0.0e+00"}
+{"func": "histogram", "size": 2000000, "variant": "python", "ms": 88.883, "exact": true, "note": ""}
+{"func": "histogram", "size": 2000000, "variant": "rust from list (RiT path)", "ms": 4.726, "exact": true, "note": ""}
+{"func": "histogram", "size": 2000000, "variant": "rust on buffer", "ms": 0.761, "exact": true, "note": ""}
+{"func": "histogram", "size": 2000000, "variant": "numpy bincount (same index formula)", "ms": 4.302, "exact": true, "note": ""}
+{"func": "histogram", "size": 2000000, "variant": "Metal kernel f32, atomic adds (data on GPU)", "ms": 1.029, "exact": true, "note": ""}
+{"func": "count_primes", "size": 300000, "variant": "python", "ms": 235.156, "exact": true, "note": ""}
+{"func": "count_primes", "size": 300000, "variant": "rust trial division (RiT literal, branchy)", "ms": 4.353, "exact": true, "note": ""}
+{"func": "count_primes", "size": 300000, "variant": "rust sieve (algorithm change)", "ms": 0.4, "exact": true, "note": ""}
+{"func": "count_primes", "size": 300000, "variant": "Metal kernel, trial division, 1 thread per k", "ms": 3.814, "exact": true, "note": ""}
+{"func": "count_primes", "size": 3000000, "variant": "rust trial division (RiT literal, branchy)", "ms": 100.71, "exact": true, "note": ""}
+{"func": "count_primes", "size": 3000000, "variant": "rust sieve (algorithm change)", "ms": 4.517, "exact": true, "note": ""}
+{"func": "count_primes", "size": 3000000, "variant": "Metal kernel, trial division, 1 thread per k", "ms": 22.029, "exact": true, "note": ""}
