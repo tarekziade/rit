@@ -476,6 +476,7 @@ class Candidate:
     est_opt_cost: float = 0.0
     est_break_even_runs: float = float("inf")
     worth_it: bool = False
+    projection: dict = field(default_factory=dict)  # synthetic call-site projection (rust_in_time.projections)
 
     def key_material(self, signature: list | None = None) -> dict:
         return {
@@ -525,6 +526,12 @@ def analyze_function(row: dict, s: Settings, per_strategy_cost: float | None = N
         c.reasons.append("uses *args/**kwargs")
         return c
     facts = module_facts(row["file"])
+    if facts is not None and row.get("projection"):
+        from .projections import module_with
+
+        src = module_with(facts.source, row["projection"]["source"])
+        facts = facts_from_tree(row["file"], src, ast.parse(src))
+        c.projection = {k: row["projection"][k] for k in ("of", "index", "callers")}
     if facts is None:
         c.reasons.append("source unavailable")
         return c

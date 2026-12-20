@@ -502,6 +502,9 @@ pub fn py_slice_bounds(start: Option<i64>, stop: Option<i64>, len: usize) -> (us
 /// Per-extension dispatch state. One static instance per generated module.
 pub struct Dispatcher {
     pub fallback: PyOnceLock<Py<PyAny>>,
+    /// The original Python function, when it is not the fallback (a size-tier chain): shadow
+    /// execution compares against it rather than against the next native tier.
+    pub reference: PyOnceLock<Py<PyAny>>,
     /// Python callable `(native_result, python_result) -> bool` used by shadow execution.
     pub comparator: PyOnceLock<Py<PyAny>>,
     /// Python callable `(event: str, detail: str)` notified on deoptimisation.
@@ -527,6 +530,7 @@ impl Dispatcher {
     pub const fn new() -> Self {
         Dispatcher {
             fallback: PyOnceLock::new(),
+            reference: PyOnceLock::new(),
             comparator: PyOnceLock::new(),
             on_event: PyOnceLock::new(),
             disabled: AtomicBool::new(false),
@@ -635,7 +639,10 @@ impl Dispatcher {
         native: PyResult<Py<PyAny>>,
     ) -> PyResult<Py<PyAny>> {
         self.shadow_checks.fetch_add(1, Ordering::Relaxed);
-        let python = self.call_fallback(py, args, None);
+        let python = match self.reference.get(py) {
+            Some(f) => f.bind(py).call1(args.clone()).map(|r| r.unbind()),
+            None => self.call_fallback(py, args, None),
+        };
         let same = match (&native, &python) {
             (Ok(a), Ok(b)) => match self.comparator.get(py) {
                 Some(cmp) => cmp
@@ -729,6 +736,11 @@ macro_rules! rit_module {
         }
 
         #[$crate::pyo3::pyfunction]
+        fn set_reference(py: $crate::pyo3::Python<'_>, f: $crate::pyo3::Py<$crate::pyo3::PyAny>) {
+            let _ = RIT_DISPATCHER.reference.set(py, f);
+        }
+
+        #[$crate::pyo3::pyfunction]
         fn set_comparator(py: $crate::pyo3::Python<'_>, f: $crate::pyo3::Py<$crate::pyo3::PyAny>) {
             let _ = RIT_DISPATCHER.comparator.set(py, f);
         }
@@ -792,6 +804,7 @@ macro_rules! rit_module {
             m.add_function($crate::pyo3::wrap_pyfunction!(set_shadow, m)?)?;
             m.add_function($crate::pyo3::wrap_pyfunction!(set_disabled, m)?)?;
             m.add_function($crate::pyo3::wrap_pyfunction!(set_max_size, m)?)?;
+            m.add_function($crate::pyo3::wrap_pyfunction!(set_reference, m)?)?;
             m.add_function($crate::pyo3::wrap_pyfunction!(stats, m)?)?;
             m.add_function($crate::pyo3::wrap_pyfunction!(raw, m)?)?;
             Ok(())

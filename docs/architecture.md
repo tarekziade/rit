@@ -44,6 +44,7 @@ rit app.py
 | `sandbox.py` | `sandbox-exec` / `bwrap` / `unshare`; parent-side RSS limit |
 | `validator.py` | replay, edge cases, Hypothesis, guard probes, purity/aliasing, N-version oracle, benchmark |
 | `optimizer.py` | lifecycle orchestration, repair loop, selection, cost accounting |
+| `projections.py` | call-site projections: finds `f(...)[i][j]` uses of a hot function's result, adds a synthetic function to optimize, rewrites the call sites at import (guarded by `f is` the original) |
 | `tiers.py` | size tiers: side-by-side timing of validated candidates by input size (recorded and scaled-up inputs, sandboxed), two-tier plan |
 | `cache.py` | `$RIT_HOME/entries/<key>/`, startup `index.json`, status management, gc |
 | `runtime.py` | interception, installation, torch.compile interop, run records |

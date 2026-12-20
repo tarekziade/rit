@@ -903,6 +903,27 @@ and the Cython dispatcher), so the call falls through to the inner tier natively
   10.2×, as before. The tiers pay off where candidates really differ by size, which on this workload
   needs item 3 (a length-only call site), not a better prompt.
 
+**Item 3 is built too** (`rust_in_time/projections.py`). For every profiled module-level function,
+RiT looks for callers that read only a constant-index part of its result, either `f(a, b)[i][j]` or
+`x = f(a, b)` immediately followed by `y = x[i][j]` with `x` used nowhere else. Each such projection
+becomes a synthetic function, `def f__rit_at_m1_m1(a, b): return f(a, b)[-1][-1]`, with its own
+profile row (`f`'s recorded inputs, the projected return type, the share of calls from those callers),
+and goes through the normal pipeline. At import, the hook adds the function, installs its native and
+rewrites each call site to `f__rit_at_m1_m1(a, b) if f is <f at install> else f(a, b)[-1][-1]`.
+
+On ROUGE-L (`--only _lcs_table,lcs_ind`, which requests the projection too; $0.31 for all three,
+170 s), Claude wrote a **bit-parallel LCS on its own** for `_lcs_table__rit_at_m1_m1`, with a
+single-word fast path: 29.7× against Python, where the table function reaches 9.7×. It is the fastest
+candidate at every size (28.1 µs on the recorded inputs against 30.0 Cython and 33.1 literal; 4.6–14.6×
+faster than literal on the scaled ones), so one tier is kept. All 2,000 `_score_lcs` calls run native
+and the scores are identical. End to end the gain is small, as §4.17 predicted: median of 5 interleaved
+runs, 1.258 s Python, 0.761 s RiT before, **0.737 s** with the projection; tokenization dominates what
+is left.
+
+Building this exposed one bug in the size tiers: shadow execution compared a tier against its fallback,
+which in a tier chain is the next native tier, not Python. Dispatchers now take a `set_reference`
+(the original function) used for shadow checks.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |

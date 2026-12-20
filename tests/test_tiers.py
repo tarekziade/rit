@@ -73,6 +73,12 @@ def test_cython_dispatcher_declines_above_max_size(tmp_path):
     assert m.stats()["size_declines"] == 1
     m.set_max_size(None)
     assert m.dispatch([1, 2, 3, 4]) == 40
+    # In a tier chain the fallback is the next tier; shadow checks compare against the reference.
+    m.set_comparator(lambda a, b: a == b)
+    m.set_reference(lambda xs: len(xs) * 10)
+    m.set_shadow(100, 1)
+    assert m.dispatch([1, 2]) == 20
+    assert m.stats()["shadow_checks"] >= 1 and not m.stats()["disabled"]
 
 
 def test_tiers_end_to_end(rit_home):

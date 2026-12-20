@@ -116,7 +116,7 @@ def rebuild_index() -> dict:
     for m in newest.values():
         e = {k: m[k] for k in ("key", "qualname", "file", "module", "modname", "so", "so_sha256", "source_hash",
                                "deps", "deps_hash", "constants", "signature", "call_share", "speedup", "kind", "backend",
-                               "specialized_from", "layers", "external", "bindings", "tiers")
+                               "specialized_from", "layers", "external", "bindings", "tiers", "projection")
              if k in m}
         e["per_call_python_us"] = (m.get("bench") or {}).get("per_call_python_us")
         idx["files"].setdefault(os.path.realpath(m["file"]), []).append(e)

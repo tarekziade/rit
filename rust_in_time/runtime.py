@@ -70,8 +70,11 @@ def rewrite(tree: ast.Module, path: str, entries: list) -> list[str]:
     for e in entries:
         by_name.setdefault(e["qualname"], []).append(e)
     inserts: dict[int, list] = {}
+    placed: dict[str, int] = {}
     wired = []
     for name, es in by_name.items():
+        if es[0].get("projection"):
+            continue  # below, once the function it projects is placed
         if "." in name:  # method of a module-level class (Cython backend)
             stmt = _rewrite_method(tree, facts, name, es)
             if stmt is not None:
@@ -101,11 +104,61 @@ def rewrite(tree: ast.Module, path: str, entries: list) -> list[str]:
         after += [facts.stmt_index[c] for c in es[0].get("constants", {}) if c in facts.stmt_index]
         pos = max(after)
         inserts.setdefault(pos, []).append(_install_stmt(name, ok, tree.body[facts.stmt_index[name]]))
+        placed[name] = pos
         wired.extend(ok)
+    for name, es in by_name.items():
+        if es[0].get("projection"):
+            got = _rewrite_projection(tree, facts, name, es, placed)
+            if got:
+                pos, stmts, ok = got
+                inserts.setdefault(pos, []).extend(stmts)
+                wired.extend(ok)
     for pos in sorted(inserts, reverse=True):
         tree.body[pos + 1:pos + 1] = inserts[pos]
     ast.fix_missing_locations(tree)
     return wired
+
+
+def _rewrite_projection(tree: ast.Module, facts, name: str, es: list, placed: dict):
+    """Add the synthetic projection function after the function it projects (and after that
+    function's own install, if any), install its native, and rewrite the call sites that use it
+    (``rust_in_time.projections``). Nothing is added when no call site matches any more."""
+    from .candidates import node_hash, sha256, stable_json
+    from .projections import PREFIX, Projection, _plain_params, rewrite_callers
+
+    pj = es[0]["projection"]
+    of = pj["of"]
+    fn = facts.functions.get(of)
+    if fn is None or facts.assign_counts.get(of, 0) != 1:
+        return None
+    params = _plain_params(fn)
+    if params is None:
+        return None
+    proj = Projection(of, tuple(pj["index"]), params)
+    if proj.name != name or name in facts.assign_counts:
+        return None
+    node = ast.parse(proj.source()).body[0]
+    h = node_hash(node)
+    ok = []
+    for e in es:
+        deps = e.get("deps", [])
+        if e["source_hash"] != h or any(d not in facts.functions for d in deps):
+            continue
+        if sha256(stable_json({d: node_hash(facts.functions[d]) for d in deps}))[:16] != e.get("deps_hash"):
+            continue
+        ok.append(e["key"])
+    if not ok or not rewrite_callers(tree, proj):
+        return None
+    after = [placed.get(of, facts.stmt_index[of])] + [facts.stmt_index[d] for d in es[0].get("deps", [])
+                                                       if d in facts.stmt_index]
+    after += [facts.stmt_index[c] for c in es[0].get("constants", {}) if c in facts.stmt_index]
+    anchor = tree.body[facts.stmt_index[of]]
+    guard = ast.parse(f"{PREFIX}{name} = {of}").body[0]
+    for st in (node, guard):
+        for n in ast.walk(st):
+            n.lineno = n.end_lineno = getattr(anchor, "end_lineno", anchor.lineno)
+            n.col_offset = n.end_col_offset = 0
+    return max(after), [node, guard, _install_stmt(name, ok, anchor)], ok
 
 
 def _rewrite_method(tree: ast.Module, facts, qual: str, es: list):
@@ -321,6 +374,8 @@ def install(fn, keys):
                 mod.set_shadow(*shadow_policy(te, s))
                 if te.get("tier_max_size") is not None:
                     mod.set_max_size(te["tier_max_size"])
+                if len(loaded) > 1 and hasattr(mod, "set_reference"):
+                    mod.set_reference(fn)  # shadow-check tiers against Python, not the next tier
                 current = mod.dispatch
                 ACTIVE.append((key, e["qualname"], mod))
         if current is not fn:

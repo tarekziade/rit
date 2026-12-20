@@ -156,6 +156,11 @@ See [docs/architecture.md](docs/architecture.md). In short:
    algorithm on long ones), keep both as **size tiers**: the first declines inputs above a
    measured threshold to the second before converting them, in native code. Sizes beyond the
    recorded ones are judged on scaled-up inputs, which also cross-check the candidates.
+   **Call-site projections**: when a caller reads only part of a hot function's result
+   (`t = f(a, b)` then `n = t[-1][-1]`), RiT optimizes that part as a function of its own,
+   `f__rit_at_m1_m1(a, b)`, which allows a different algorithm (ROUGE-L's LCS length without
+   building the table: 29.7× against 9.7× for the table). The import hook adds it to the module
+   and rewrites the call site, guarded so that a rebound `f` keeps the original code.
 5. **Install** on later runs by wiring the native in at module load time (no source edits),
    with exact-type guards (for methods, `type(self) is Class`), fallback (a Rust panic or any
    Cython exception re-runs Python), cost-bounded shadow execution and persistent
@@ -173,7 +178,7 @@ flowchart TD
     P["Profile: hot function, observed types, recorded inputs"] --> W{"Worth it?<br/>expected runs x saving<br/>minus synthesis cost"}
     W -- no --> PY["Stay Python"]
     W -- yes --> R{"Plain data and pure,<br/>inside the Rust subset?"}
-    R -- yes --> ALL["One candidate per strategy, per observed signature:<br/>Rust literal, Rust optimized, Cython"]
+    R -- yes --> ALL["One candidate per strategy, per observed signature:<br/>Rust literal, Rust optimized, Cython<br/>(also for each call-site projection f(...)[i][j])"]
     R -- no --> C{"Pure function or method<br/>over any types?"}
     C -- yes --> CY["Cython only"]
     C -- no --> PY

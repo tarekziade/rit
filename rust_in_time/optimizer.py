@@ -230,6 +230,11 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
             "Re-run with --allow-remote (or `rit config set allow_remote true`) to consent."
         )
     t_start = time.perf_counter()
+    from .projections import extend_profile
+
+    requested = extend_profile(prof, samples, opts.only)
+    if requested:
+        opts.only = list(opts.only) + requested
     cands = select_candidates(prof, s, provider=opts.provider, n_strategies=len(opts.strategies), only=opts.only)
     report: dict = {"created": time.time(), "provider": provider.describe(), "strategies": list(opts.strategies),
                     "candidates": [], "optimized": [], "rejected": []}
@@ -299,6 +304,7 @@ def optimize(profile_dir: Path, opts: Options) -> dict:
                 "source_hash": c.source_hash, "deps": c.deps, "deps_hash": c.deps_hash, "constants": c.constants,
                 "material": material, "build": build_fingerprint(), "abi": abi_key(), "provider": provider.describe(),
                 "call_share": share, "target": prof["target"],
+                **({"projection": c.projection} if c.projection else {}),
                 "economics": {"est_saving_per_run": c.est_saving_per_run, "profiled_cumtime": c.cumtime,
                               "profiled_ncalls": c.ncalls},
                 "attempts": [a.__dict__ for a in logs],
@@ -475,7 +481,8 @@ def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provide
     from .profiler import load_obj_samples
 
     s = settings()
-    units = select_units(prof, s, only=opts.only)
+    units = select_units({**prof, "functions": [r for r in prof["functions"] if not r.get("projection")]}, s,
+                         only=opts.only)
     report["cython_units"] = [u.to_json() for u in units]
     # Units the Rust backend did not take: methods, object-taking functions, and plain-typed
     # functions that use constructs outside the Rust subset (lambdas, Counter, generators...).
