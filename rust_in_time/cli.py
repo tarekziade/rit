@@ -349,6 +349,9 @@ def cmd_suggest(argv: list[str]) -> int:
                     help="write suggestions at or above --min-speedup into local project files (never installed "
                          "packages); each file must be tracked by git with no uncommitted changes")
     ap.add_argument("--force", action="store_true", help="with --apply: skip the git checks")
+    ap.add_argument("--upstream", action="store_true",
+                    help="also review optimised functions of installed packages and the standard library, "
+                         "reported apart as changes to propose to their maintainers (never applied)")
     ns = ap.parse_args(argv)
     provider = ns.provider or conf("provider")  # needed only if a function has no cached review
     files, profile = None, None
@@ -363,7 +366,7 @@ def cmd_suggest(argv: list[str]) -> int:
                    allow_remote=bool(ns.allow_remote if ns.allow_remote is not None else conf("allow_remote", False)),
                    share_inputs=bool(ns.share_inputs if ns.share_inputs is not None else conf("share_inputs", False)),
                    retry=ns.retry, only=tuple(q for o in (ns.only or []) for q in o.split(",") if q),
-                   min_speedup=ns.min_speedup, apply=ns.apply, force=ns.force)
+                   min_speedup=ns.min_speedup, apply=ns.apply, force=ns.force, upstream=ns.upstream)
     try:
         md = run(files, opts, profile)
     except (ConsentError, ProviderError) as e:

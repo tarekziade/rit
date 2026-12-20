@@ -249,7 +249,7 @@ def test_cython_function_unit_checked_in_its_module(rit_home, tmp_path):
     assert r["check"]["counts"]["recorded"] == len(samples)
 
     # An object signature is not covered.
-    assert "objects" in suggest.eligible({**meta, "signature": ["Tokenizer"]})
+    assert suggest.eligible({**meta, "signature": ["Tokenizer"]}) is None  # objects: recorded values reused
 
 
 def test_report_display_and_upstream_threshold(tmp_path):
@@ -262,3 +262,69 @@ def test_report_display_and_upstream_threshold(tmp_path):
     # A profile whose third-party functions are all negligible: one line, no table.
     assert "None: no function of an installed package" in suggest.render_upstream([], profiled=True)
     assert suggest.render_upstream([], profiled=False) == ""
+
+
+BAG = '''class Bag:
+    def __init__(self, words):
+        self.words = list(words)
+        self.calls = 0
+
+    def overlap(self, other):
+        n = 0
+        for w in other:
+            if w in self.words:
+                n += 1
+        return n
+'''
+
+
+def test_method_reviewed_with_its_recorded_instance(rit_home, tmp_path, monkeypatch):
+    """A method is checked as a function of the recorded instance: the same result and the same state of
+    `self` (compared pickled), with plain arguments generated around it. --apply leaves it alone."""
+    import importlib
+    import pickle
+
+    from rust_in_time import suggest
+    from rust_in_time.providers import get_provider
+
+    pkg = tmp_path / "src" / "bagpkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "bag.py").write_text(BAG)
+    monkeypatch.syspath_prepend(str(tmp_path / "src"))
+    Bag = importlib.import_module("bagpkg.bag").Bag
+    meta = {"qualname": "Bag.overlap", "kind": "method", "backend": "cython", "strategy": "cython",
+            "file": str(pkg / "bag.py"), "module": "bagpkg.bag", "line": 6, "signature": ["Any", "list[str]"],
+            "return_type": "int", "params": ["self", "other"], "status": "active", "speedup": 4.0}
+    key = cache.make_key({"test": "Bag.overlap"})
+    ed = cache.entry_dir(key)
+    ed.mkdir(parents=True)
+    (ed / "context.py").write_text(BAG)
+    words = [f"w{i}" for i in range(300)]
+    samples = [[Bag(words), ["w1", "x", "w299", "w1"]], [Bag(words[:5]), []], [Bag([]), ["a"]]]
+    (ed / "samples_obj.pkl").write_bytes(pickle.dumps([pickle.dumps(s, protocol=5) for s in samples], protocol=5))
+    cache.save_meta(key, meta)
+    meta = {**cache.load_meta(key), "key": key}
+    assert suggest.eligible(meta) is None and suggest.is_method(meta)
+
+    manual = tmp_path / "py"
+    manual.mkdir()
+    opts = suggest.Options(provider=f"manual:{manual}", retry=True, hypothesis_budget=3.0)
+    # Same result, but `self` is left in a different state: rejected.
+    (manual / "Bag.overlap.py").write_text(
+        "def overlap(self, other):\n    self.calls += 1\n    s = set(self.words)\n"
+        "    return sum(1 for w in other if w in s)\n")
+    r = suggest.suggest_entry(meta, get_provider(opts.provider), opts)
+    assert r["status"] == "incorrect" and "state" in r["detail"], r
+    (manual / "Bag.overlap.py").write_text(
+        "def overlap(self, other):\n    s = set(self.words)\n    return sum(1 for w in other if w in s)\n")
+    r = suggest.suggest_entry(meta, get_provider(opts.provider), opts)
+    assert r["status"] in ("improved", "not_faster"), r
+    assert r["check"]["counts"]["recorded"] == len(samples) and r["check"]["counts"]["hypothesis"] > 0
+    # The diff keeps the method's indentation.
+    md = suggest.render([{**r, "status": "improved"}], [])
+    assert "+        s = set(self.words)" in md and "-    def overlap(self, other):" not in md
+    # --apply patches top-level functions only.
+    done = suggest.apply_all([{**r, "status": "improved"}], suggest.Options(provider=None, apply=True, force=True,
+                                                                           min_speedup=0.0))
+    assert not done[0]["applied"] and "method" in done[0]["reason"]

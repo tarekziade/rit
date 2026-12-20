@@ -7,9 +7,12 @@ suggestion is reported only if, in a sandboxed process, it agrees with the origi
 recorded input, on edge values and on Hypothesis-generated inputs, and is measurably faster on the
 recorded inputs. Testing is not proof: the report says so.
 
-Function entries over plain data are covered, from either backend: a Rust entry's bundle, or a
-Cython function unit whose signature is plain data, checked in its real module. Methods and units
-over objects are skipped for now.
+Function entries over plain data are covered, from either backend (a Rust entry's bundle, or a
+Cython unit checked in its real module), and so are Cython methods and units that take objects:
+the recorded instances and objects are reused, and argument state is compared by pickled state.
+Functions of installed packages and the standard library are reviewed only with `upstream`: the
+report lists them apart, as changes to propose to their maintainers, and `--apply` never writes
+them (nor methods, which it cannot patch yet).
 """
 
 from __future__ import annotations
@@ -63,10 +66,10 @@ no boxing) does not count.
 
 If not, reply with exactly `{no_change}` followed by one sentence saying why.
 
-If yes, reply with one ```python block defining `{name}` with the same parameters. Requirements:
+If yes, reply with one ```python block defining `{name}` with the same parameters.{method_note} Requirements:
 - it returns exactly what the original returns for every input, including edge cases (empty inputs, \
 zero, negative numbers, NaN, non-ASCII text), and raises the same exception types where the original raises;
-- it leaves its arguments in the same state as the original does (the original does not mutate them);
+- it leaves its arguments (and `self`, for a method) in exactly the state the original leaves them in;
 - standard library only; helpers and imports may be defined in the same block; no global state.
 After the block, at most three sentences: what changed and the complexity before and after."""
 
@@ -96,6 +99,7 @@ class Options:
     min_speedup: float = MIN_SPEEDUP
     apply: bool = False
     force: bool = False
+    upstream: bool = False
     hypothesis_budget: float = 20.0
 
 
@@ -156,7 +160,7 @@ def function_source(file: str, qualname: str, line: int) -> str | None:
         return None
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, ast.FunctionDef) and node.name == qualname.split(".")[-1] and node.lineno == line:
-            seg = ast.get_source_segment(src, node)
+            seg = ast.get_source_segment(src, node, padded=True)
             return seg + "\n" if seg else None
     return None
 
@@ -211,13 +215,15 @@ def eligible(meta: dict) -> str | None:
     ed = cache.entry_dir(meta["key"])
     if meta.get("status") != "active":
         return f"entry is {meta.get('status')}"
-    if "." in meta.get("qualname", "") or meta.get("kind") == "method":
-        return "methods are not covered yet"
     if (ed / "bundle.py").exists() and (ed / "candidates" / "samples.json").exists():
         return None
     if meta.get("backend") == "cython" and (ed / "context.py").exists() and (ed / "samples_obj.pkl").exists():
-        return None if _plain_signature(meta) else "takes or returns objects (object unit)"
+        return None
     return "no recorded samples"
+
+
+def is_method(meta: dict) -> bool:
+    return meta.get("kind") == "method" or "." in meta.get("qualname", "")
 
 
 def unit_material(meta: dict) -> tuple[str, list, dict]:
@@ -239,6 +245,7 @@ def unit_material(meta: dict) -> tuple[str, list, dict]:
     if cwd and cwd not in roots:
         roots.append(cwd)
     job = {"module_ref": True, "module": meta.get("module"), "file": meta["file"], "sys_path": roots,
+           "kind": "method" if is_method(meta) else "function",
            "samples_path": str(ed / "samples_obj.pkl"), "samples_format": "pickle"}
     return (ed / "context.py").read_text(), load_samples(job), job
 
@@ -251,8 +258,13 @@ def suggest_entry(meta: dict, provider, opts: Options) -> dict:
         if r.get("suggestion"):
             r["suggestion"] = strip_known(r["suggestion"], unit_material(meta)[0])
         return r
-    name = meta["qualname"]
+    name = meta["qualname"].rsplit(".", 1)[-1]
     bundle, samples, job_base = unit_material(meta)
+    method_note = ""
+    if is_method(meta):
+        method_note = (f" `{name}` is a method of `{meta['qualname'].rsplit('.', 1)[0]}`: write it as a plain "
+                       "top-level function taking `self` first, exactly as the method's body would use it (it is "
+                       "checked by calling it with the real recorded instance).")
     backend = meta.get("backend", "rust")
     native_p = ed / ("generated.pyx" if backend == "cython" else "generated.rs")
     native = native_p.read_text() if native_p.exists() else "(not available)"
@@ -264,10 +276,10 @@ def suggest_entry(meta: dict, provider, opts: Options) -> dict:
                            strategy=meta.get("strategy", "?"), speedup=meta.get("speedup") or 0.0, other=other,
                            bundle=bundle.strip(), fence="cython" if backend == "cython" else "rust",
                            native=native.strip(), profile=input_profile(meta.get("params", []), samples) or "  (none)",
-                           no_change=NO_CHANGE)
+                           no_change=NO_CHANGE, method_note=method_note)
     work = ed / "suggest"
     work.mkdir(exist_ok=True)
-    result: dict = {"key": meta["key"], "qualname": name, "file": meta["file"], "line": meta.get("line"),
+    result: dict = {"key": meta["key"], "qualname": meta["qualname"], "file": meta["file"], "line": meta.get("line"),
                     "native_speedup": meta.get("speedup"), "native_strategy": meta.get("strategy"),
                     "backend": backend, "attempts": [], "cost_usd": 0.0, "provider": provider.describe()}
     p = prompt
@@ -276,7 +288,7 @@ def suggest_entry(meta: dict, provider, opts: Options) -> dict:
         wd.mkdir(exist_ok=True)
         (wd / "prompt.md").write_text(p)
         try:
-            pr = provider.generate(SYSTEM_PROMPT, p, context={"qualname": name, "strategy": "python"})
+            pr = provider.generate(SYSTEM_PROMPT, p, context={"qualname": meta["qualname"], "strategy": "python"})
         except ProviderError as e:
             result.update(status="error", detail=str(e))
             break
@@ -291,7 +303,7 @@ def suggest_entry(meta: dict, provider, opts: Options) -> dict:
                 result.update(status="error", detail="no Python block defining the function in the answer")
             break
         (wd / "suggestion.py").write_text(src)
-        job = {**job_base, "qualname": name, "suggestion": src, "signature": meta["signature"],
+        job = {**job_base, "qualname": meta["qualname"], "suggestion": src, "signature": meta["signature"],
                "hypothesis_budget": opts.hypothesis_budget}
         res = _check(job, wd)
         (wd / "check.json").write_text(json.dumps(res, indent=1, default=str))
@@ -312,15 +324,41 @@ def suggest_entry(meta: dict, provider, opts: Options) -> dict:
     return result
 
 
-def render(results: list[dict], skipped: list[tuple[str, str]]) -> str:
+def as_shown(suggestion: str, file: str, original: str) -> str:
+    """The suggestion as it would sit in the file: imports the module has dropped, and for a method
+    the function indented to the original's column (other top-level statements stay at the top)."""
+    shown = without_present_imports(suggestion, file)
+    col = len(original) - len(original.lstrip(" "))
+    if not col:
+        return shown
+    try:
+        tree = ast.parse(shown)
+    except SyntaxError:
+        return shown
+    lines = shown.splitlines(keepends=True)
+    out = []
+    for n in tree.body:
+        seg = "".join(lines[n.lineno - 1 - len(getattr(n, "decorator_list", [])):n.end_lineno])
+        if isinstance(n, ast.FunctionDef) and n.name == original.lstrip().split("(")[0].split()[-1]:
+            seg = "".join(" " * col + ln if ln.strip() else ln for ln in seg.splitlines(keepends=True))
+        out.append(seg)
+    return "\n".join(x.rstrip("\n") + "\n" for x in out)
+
+
+def render(results: list[dict], skipped: list[tuple[str, str]], upstream: bool = False) -> str:
     imp = sorted((r for r in results if r.get("status") == "improved"),
                  key=lambda r: -r["check"]["bench"]["speedup"])
-    out = ["# Python improvements found by RiT", ""]
+    where = "of installed packages" if upstream else "of the project itself"
+    h = "##" if upstream else "#"
+    out = [f"{h} Improvements to propose upstream" if upstream else "# Python improvements found by RiT", ""]
+    if upstream:
+        out += ["Changes to libraries and the standard library, for their maintainers: RiT never writes them "
+                "into an installed package. Run the library's own test suite on a change before proposing it.", ""]
     if not results:
-        out.append("No function of the project itself has an active RiT optimisation to review"
+        out.append(f"No function {where} has an active RiT optimisation to review"
                    + (" (" + "; ".join(f"`{q}`: {w}" for q, w in skipped) + ")." if skipped else "."))
         return "\n".join(out) + "\n"
-    out.append(f"{len(results)} hot functions of the project reviewed: {len(imp)} with a faster pure-Python version, "
+    out.append(f"{len(results)} hot functions {'of installed packages' if upstream else 'of the project'} reviewed: {len(imp)} with a faster pure-Python version, "
                f"{sum(r.get('status') == 'not_faster' for r in results)} correct but not faster, "
                f"{sum(r.get('status') == 'no_change' for r in results)} where only compilation helps, "
                f"{sum(r.get('status') in ('incorrect', 'error') for r in results)} without a correct suggestion. "
@@ -334,26 +372,28 @@ def render(results: list[dict], skipped: list[tuple[str, str]]) -> str:
         out += ["", "| function | Python speedup | native speedup | checked inputs |", "|---|---|---|---|"]
         for r in imp:
             c, b = r["check"]["counts"], r["check"]["bench"]
-            out.append(f"| `{r['qualname']}` ({Path(r['file']).name}:{r['line']}) | **{b['speedup']:.1f}×** | "
+            out.append(f"| `{r['qualname']}` ({_short_path(r['file']) if upstream else Path(r['file']).name}:"
+                       f"{r['line']}) | **{b['speedup']:.1f}×** | "
                        f"{r['native_speedup'] or 0:.1f}× ({r['native_strategy']}) | "
                        f"{c['recorded']} recorded, {c['edge']} edge, {c['hypothesis']} generated |")
     for r in imp:
         b = r["check"]["bench"]
-        out += ["", f"## `{r['qualname']}`: {b['speedup']:.1f}× in plain Python", ""]
+        out += ["", f"{h}# `{r['qualname']}`: {b['speedup']:.1f}× in plain Python", ""]
         rng = f", {min(b['per_input']):.1f}×–{max(b['per_input']):.1f}× per input" if len(b["per_input"]) > 1 else ""
-        out.append(f"`{r['file']}:{r['line']}`. Timed on {b['n_inputs']} recorded inputs: "
+        out.append(f"`{_short_path(r['file']) if upstream else r['file']}:{r['line']}`. Timed on {b['n_inputs']} recorded inputs: "
                    f"{b['python_seconds'] * 1e3:.3g} ms → {b['suggestion_seconds'] * 1e3:.3g} ms{rng}. "
                    f"The native version RiT installed runs at {r['native_speedup'] or 0:.1f}×.")
         if r.get("explanation"):
             out += ["", r["explanation"]]
         before = function_source(r["file"], r["qualname"], r["line"]) or ""
-        shown = without_present_imports(r["suggestion"], r["file"])
+        shown = as_shown(r["suggestion"], r["file"], before)
+        name = _short_path(r["file"]) if upstream else Path(r["file"]).name
         diff = difflib.unified_diff(before.splitlines(keepends=True), shown.splitlines(keepends=True),
-                                    fromfile=f"a/{Path(r['file']).name}", tofile=f"b/{Path(r['file']).name}")
+                                    fromfile=f"a/{name}", tofile=f"b/{name}")
         out += ["", "```diff", "".join(diff).rstrip(), "```"]
     rest = [r for r in results if r.get("status") != "improved"]
     if rest:
-        out += ["", "## No Python change suggested", ""]
+        out += ["", f"{h}# No Python change suggested", ""]
         for r in sorted(rest, key=lambda r: r["qualname"]):
             if r.get("status") == "not_faster":
                 why = f"correct, but only {r['check']['bench']['speedup']:.2f}× under CPython"
@@ -448,11 +488,11 @@ def run(files: set | None, opts: Options, profile: dict | None = None) -> str:
     for meta in entries:
         if opts.only and meta.get("qualname") not in opts.only:
             continue
-        if not is_local(meta.get("file", "")):
-            continue  # third-party: listed under upstream bottlenecks, never sent for a rewrite
+        if not is_local(meta.get("file", "")) and not opts.upstream:
+            continue  # third-party: listed under upstream bottlenecks unless --upstream asks for a review
         why = eligible(meta)
         if why:
-            skipped.append((meta.get("qualname", "?"), why))
+            skipped.append((meta.get("qualname", "?"), why, is_local(meta.get("file", ""))))
             continue
         todo.append((meta, (cache.entry_dir(meta["key"]) / "suggestion.json").exists() and not opts.retry))
 
@@ -477,7 +517,11 @@ def run(files: set | None, opts: Options, profile: dict | None = None) -> str:
         if r.get("status") in ("improved", "not_faster"):  # cached results: re-judge at this threshold
             r["status"] = "improved" if r["check"]["bench"]["speedup"] >= opts.min_speedup else "not_faster"
         results.append(r)
-    md = render(results, skipped)
+    local = [r for r in results if is_local(r["file"])]
+    md = render(local, [(q, w) for q, w, loc in skipped if loc])
+    if opts.upstream:
+        md += "\n" + render([r for r in results if not is_local(r["file"])],
+                            [(q, w) for q, w, loc in skipped if not loc], upstream=True)
     if opts.apply:
         md += render_applied(apply_all(results, opts))
     md += render_upstream(upstream_bottlenecks(profile, entries), profiled=profile is not None)
@@ -596,14 +640,15 @@ def apply_all(results: list[dict], opts: Options) -> list[dict]:
         if r.get("status") == "improved" and r["check"]["bench"]["speedup"] >= opts.min_speedup:
             by_file.setdefault(r["file"], []).append(r)
     for file, rs in sorted(by_file.items()):
-        why = None if is_local(file) else "installed package, not a project file"
+        why = None if is_local(file) else "installed package, not a project file: propose it upstream"
         if why is None and not opts.force:
             why = git_problem(file)
             if why:
                 why += " (commit first, or pass --force)"
         for r in rs:
-            if why:
-                done.append({"qualname": r["qualname"], "file": file, "applied": False, "reason": why})
+            if why or "." in r["qualname"]:
+                done.append({"qualname": r["qualname"], "file": file, "applied": False,
+                             "reason": why or "a method: --apply patches top-level functions only, edit it by hand"})
                 continue
             meta = cache.load_meta(r["key"]) or {}
             src = Path(file).read_text()
