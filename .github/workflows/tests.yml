@@ -29,7 +29,7 @@ jobs:
           uv pip install -e '.[dev]'
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Lint
-        run: uvx ruff check .
+        run: uvx ruff@0.14.13 check .
       - name: Sandbox in use
         run: python -c "from rust_in_time import sandbox; m = sandbox.mechanism(); print(m); assert m == 'bwrap', m"
       - name: Tests (manual provider, no model calls)

@@ -23,3 +23,7 @@ packages = ["rust_in_time", "rust_in_time.providers"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+# ruff's classic defaults, spelled out: newer ruff releases enable more rules by default.
+select = ["E4", "E7", "E9", "F"]
