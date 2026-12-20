@@ -13,6 +13,11 @@ Machine: Apple M5 (10 cores, 32 GiB), macOS, PyTorch 2.15.0 on MPS, transformers
   `@use_kernel_forward_from_hub("RMSNorm")` and `("rotary_pos_emb")` in Qwen2 and Llama, filled in by
   `kernelize`. In transformers 5.27.1 every entry of that mapping is for `cuda`, `rocm` or `xpu`, so on
   a Mac these layers run in eager PyTorch.
+- Checked directly: loading with `use_kernels=True` on MPS leaves all 49 `Qwen2RMSNorm` layers on the
+  eager `forward`, and prefill of 2,048 tokens takes 183.0 ms with or without it. On transformers
+  `main` (fetched 2026-12-20) the `RMSNorm` entry is still `LigerRMSNorm` for `("cuda", "rocm")` only.
+  The `kernels` library itself does support Apple's GPU (it maps `mps` to a `metal` backend); the gap
+  is the mapping, and probably a Metal build of an RMSNorm kernel on the Hub (not checked).
 - PyTorch 2.15 compiles Metal shaders at run time (`torch.mps.compile_shader`), so a generated kernel
   can be dropped into a PyTorch model on a Mac without MLX.
 - Eager `Qwen2RMSNorm` is about 7 tensor operations (cast to float32, square, mean, add, rsqrt,
