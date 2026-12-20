@@ -22,7 +22,8 @@ guards that fall back to the original Python whenever anything is unexpected.
 
 The backend is **hybrid**: Rust (PyO3) for functions over plain data, and memory-safe
 **Cython** for what Rust cannot reach (methods, object state, callbacks, `Counter`/`set`...).
-On plain-data functions both compete and the fastest validated candidate wins. The generated
+On plain-data functions both compete and the fastest validated candidate wins, or two of them when
+one is faster on short inputs and another on long ones ([how a backend is picked](#how-a-backend-is-picked)). The generated
 code is an implementation detail: you never write, read or maintain it (it is kept for
 inspection in the cache).
 
@@ -160,6 +161,51 @@ See [docs/architecture.md](docs/architecture.md). In short:
    Cython exception re-runs Python), cost-bounded shadow execution and persistent
    deoptimisation; methods are replaced on their class; `torch.compile` regions trace the
    original Python.
+
+### How a backend is picked
+
+Each hot function goes through the same funnel. The cost model decides whether it is worth trying,
+the shape of the function decides which backends may try, and measurement decides what is kept,
+possibly two candidates split by input size:
+
+```mermaid
+flowchart TD
+    P["Profile: hot function, observed types, recorded inputs"] --> W{"Worth it?<br/>expected runs x saving<br/>minus synthesis cost"}
+    W -- no --> PY["Stay Python"]
+    W -- yes --> R{"Plain data and pure,<br/>inside the Rust subset?"}
+    R -- yes --> ALL["One candidate per strategy, per observed signature:<br/>Rust literal, Rust optimized, Cython"]
+    R -- no --> C{"Pure function or method<br/>over any types?"}
+    C -- yes --> CY["Cython only"]
+    C -- no --> PY
+    ALL --> V["Build and validate each, sandboxed:<br/>replay, edge cases, Hypothesis, guards, purity;<br/>failures go back to the model up to 3 times"]
+    CY --> V
+    V --> B{"Best correct candidate<br/>at least 1.2x faster?"}
+    B -- no --> PY
+    B -- yes --> T{"Another correct candidate wins<br/>at other input sizes?<br/>recorded + 4x and 16x scaled inputs"}
+    T -- no --> ONE["Install the single best"]
+    T -- yes --> TWO["Install two size tiers:<br/>A up to the measured size, B above"]
+```
+
+At run time, each call walks a chain of native dispatchers, one per installed signature or size
+tier, most frequent first. Anything a dispatcher cannot handle goes to the next one, and the end
+of the chain is your original Python:
+
+```mermaid
+flowchart LR
+    CALL["call"] --> G{"exact types match<br/>this dispatcher?"}
+    G -- no --> NEXT["next dispatcher<br/>in the chain"]
+    G -- yes --> S{"input size within<br/>this tier's limit?"}
+    S -- no --> NEXT
+    S -- yes --> N["native code"]
+    N -- "result" --> OUT["return"]
+    N -- "overflow, panic<br/>or exception" --> NEXT
+    NEXT -. "end of chain" .-> ORIG["original Python"]
+    ORIG --> OUT
+    N -. "shadow check<br/>mismatch" .-> D["dispatcher disabled<br/>for good"]
+```
+
+`rit suggest` is a separate path: when the `optimized` candidate's gain comes from a better
+algorithm, it is written back as plain Python for you to review (see above).
 
 ## Known limitations
 
