@@ -832,6 +832,24 @@ Consequence: zero-copy numpy input is the prerequisite for any of these gains re
 range-guarded integer narrowing; GPU kernels only as an opt-in strategy for integer data-parallel
 functions above a size threshold.
 
+### 4.16 Kernels for the model itself: Qwen2.5-0.5B on Apple's GPU
+
+Can the same idea apply to the model's own layers? Measured on an Apple M5 with PyTorch 2.15 on MPS and
+`Qwen/Qwen2.5-0.5B` in bfloat16; scripts and results in
+[`benchmarks/model_kernels/`](benchmarks/model_kernels/README.md). transformers already marks `RMSNorm`
+and rotary layers as replaceable by Hub kernels, but its 5.27.1 mapping has no Mac entries, and
+`torch.mps.compile_shader` can load a hand-written Metal kernel into PyTorch.
+
+- **Batch-1 decoding is bound by reading the weights:** 9.8 ms per token against an 8.7 ms floor
+  (988 MB at the measured 114 GB/s). Replacing RMSNorm, rotary and SiLU×up all at once by
+  one-operation stand-ins saves only 6.4%; a real Metal RMSNorm saved 2–4%, near noise.
+- **Prefill is where kernels pay:** a hand-written Metal RMSNorm cut prefill by 18–21% (2,048 tokens:
+  185 → 151 ms), more than `torch.compile` of the whole model (156 ms, after a 6.2 s first call).
+- **Equivalence is within tolerance, not exact:** 99.999% of the kernel's outputs equal eager's bit for
+  bit, the rest differ by one bfloat16 step, and one of four prompts picks a different greedy token at
+  position 11. A model-kernel validator needs tolerances and recorded references (integration test
+  expectations, MIC contracts), not RiT's exact equality.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |

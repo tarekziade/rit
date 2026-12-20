@@ -1,0 +1,98 @@
+{
+ "model": "Qwen/Qwen2.5-0.5B",
+ "dtype": "torch.bfloat16",
+ "torch": "2.15.0",
+ "new_tokens": 128,
+ "layers": 24,
+ "hidden": 896,
+ "intermediate": 4864,
+ "eager_ms_per_token": 9.771196609108301,
+ "eager_runs": [
+  9.933512695170066,
+  9.67392578104409,
+  9.771196609108301
+ ],
+ "aten_calls_17_tokens": 77057,
+ "aten_top": [
+  [
+   "aten::as_strided",
+   10488,
+   0.99
+  ],
+  [
+   "aten::view",
+   7856,
+   1.16
+  ],
+  [
+   "aten::transpose",
+   4337,
+   1.02
+  ],
+  [
+   "aten::empty",
+   4024,
+   1.64
+  ],
+  [
+   "aten::mul",
+   3791,
+   5.29
+  ],
+  [
+   "aten::to",
+   3574,
+   0.48
+  ],
+  [
+   "aten::reshape",
+   3538,
+   0.46
+  ],
+  [
+   "aten::expand",
+   3531,
+   0.55
+  ],
+  [
+   "aten::alias",
+   3516,
+   0.3
+  ],
+  [
+   "aten::linear",
+   2873,
+   4.57
+  ],
+  [
+   "aten::copy_",
+   2780,
+   4.93
+  ],
+  [
+   "aten::t",
+   2705,
+   0.4
+  ],
+  [
+   "aten::empty_strided",
+   2690,
+   1.09
+  ],
+  [
+   "aten::_to_copy",
+   2652,
+   0.96
+  ],
+  [
+   "aten::add",
+   2516,
+   3.44
+  ]
+ ],
+ "ceiling_rmsnorm_1op": 9.86072688283457,
+ "ceiling_rope_1op": 9.802154952922137,
+ "ceiling_act_fused": 9.651003898397903,
+ "ceiling_all_three": 9.150175773811497,
+ "eager_again_ms_per_token": 9.801853507724445
+}

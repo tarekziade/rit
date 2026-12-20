@@ -1,0 +1,104 @@
+{
+ "torch": "2.15.0",
+ "kernel_checks": {
+  "(1, 1, 896) x1.0": {
+   "bitwise_equal_frac": 1.0,
+   "max_abs_diff": 0.0
+  },
+  "(1, 1, 896) x0.001": {
+   "bitwise_equal_frac": 1.0,
+   "max_abs_diff": 0.0
+  },
+  "(1, 1, 896) x300.0": {
+   "bitwise_equal_frac": 1.0,
+   "max_abs_diff": 0.0
+  },
+  "(1, 2048, 896) x1.0": {
+   "bitwise_equal_frac": 0.9999929070472717,
+   "max_abs_diff": 0.03125
+  },
+  "(1, 2048, 896) x0.001": {
+   "bitwise_equal_frac": 0.9999934434890747,
+   "max_abs_diff": 0.0078125
+  },
+  "(1, 2048, 896) x300.0": {
+   "bitwise_equal_frac": 0.9999885559082031,
+   "max_abs_diff": 0.015625
+  },
+  "(8, 512, 896) x1.0": {
+   "bitwise_equal_frac": 0.9999920725822449,
+   "max_abs_diff": 0.015625
+  },
+  "(8, 512, 896) x0.001": {
+   "bitwise_equal_frac": 0.9999920725822449,
+   "max_abs_diff": 0.015625
+  },
+  "(8, 512, 896) x300.0": {
+   "bitwise_equal_frac": 0.9999983906745911,
+   "max_abs_diff": 0.00390625
+  },
+  "(3, 7, 896) x1.0": {
+   "bitwise_equal_frac": 1.0,
+   "max_abs_diff": 0.0
+  },
+  "(3, 7, 896) x0.001": {
+   "bitwise_equal_frac": 1.0,
+   "max_abs_diff": 0.0
+  },
+  "(3, 7, 896) x300.0": {
+   "bitwise_equal_frac": 1.0,
+   "max_abs_diff": 0.0
+  }
+ },
+ "end_to_end": [
+  {
+   "prompt": "The history of the printing press begins",
+   "tokens_identical": false,
+   "first_divergence": 11,
+   "logits_max_abs_diff": 0.21875
+  },
+  {
+   "prompt": "def fibonacci(n):",
+   "tokens_identical": true,
+   "first_divergence": null,
+   "logits_max_abs_diff": 0.0
+  },
+  {
+   "prompt": "Paris is the capital of",
+   "tokens_identical": true,
+   "first_divergence": null,
+   "logits_max_abs_diff": 0.0
+  },
+  {
+   "prompt": "In 1905, Albert Einstein published",
+   "tokens_identical": true,
+   "first_divergence": null,
+   "logits_max_abs_diff": 0.125
+  }
+ ],
+ "prefill_b1_s512_ms": {
+  "eager": 49.73950004205108,
+  "metal_rmsnorm": 40.965541964396834,
+  "ceiling_rmsnorm_1op": 43.39704196900129,
+  "eager_again": 52.555874979589134
+ },
+ "prefill_b1_s2048_ms": {
+  "eager": 185.43616600800306,
+  "metal_rmsnorm": 151.05212503112853,
+  "ceiling_rmsnorm_1op": 160.3015000000596,
+  "eager_again": 187.6939160283655
+ },
+ "prefill_b8_s512_ms": {
+  "eager": 357.3278329567984,
+  "metal_rmsnorm": 283.27954199630767,
+  "ceiling_rmsnorm_1op": 303.2535419915803,
+  "eager_again": 354.9766250071116
+ },
+ "decode_ms_per_token": {
+  "eager": 9.721646484194935,
+  "metal_rmsnorm": 9.300731117036776,
+  "eager_again": 9.538644210351777
+ },
+ "compile_first_call_s": 6.181729958974756,
+ "prefill_b1_s2048_torch_compile_ms": 156.43650002311915
+}

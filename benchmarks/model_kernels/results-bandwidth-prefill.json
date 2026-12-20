@@ -1,0 +1,26 @@
+{
+ "copy_GBps": 113.99945136630267,
+ "lm_head_matvec_ms": 2.4796664947643876,
+ "lm_head_matvec_GBps": 109.80077868329242,
+ "weight_bytes": 988065536,
+ "decode_floor_ms_at_copy_bw": 8.667283255821566,
+ "prefill_b1_s512": {
+  "eager_ms": 49.40225003520027,
+  "ceiling_ms": 39.355166954919696,
+  "eager_again_ms": 51.202041970100254,
+  "saved_pct": 20.337298550413774
+ },
+ "prefill_b1_s2048": {
+  "eager_ms": 193.6181669589132,
+  "ceiling_ms": 145.81991697195917,
+  "eager_again_ms": 184.1704590478912,
+  "saved_pct": 20.823394953888588
+ },
+ "prefill_b8_s512": {
+  "eager_ms": 356.0600830242038,
+  "ceiling_ms": 273.5138749703765,
+  "eager_again_ms": 357.19858400989324,
+  "saved_pct": 23.183224402106333
+ },
+ "note": "decode_floor recomputed from the measured copy_GBps after fixing a factor-of-2 bug in the script; no re-measurement"
+}
