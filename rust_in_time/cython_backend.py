@@ -32,7 +32,7 @@ from .transpiler import TECHNIQUES
 FORCED_DIRECTIVES = ["language_level=3", "binding=True", "boundscheck=True", "wraparound=True",
                      "overflowcheck=True", "initializedcheck=True", "cdivision=False", "embedsignature=False"]
 RESERVED = {"dispatch", "raw", "stats", "set_fallback", "set_comparator", "set_event_handler", "set_shadow",
-            "set_disabled", "set_owner", "set_max_size", "set_reference"}
+            "set_disabled", "set_owner", "set_max_size", "set_reference", "set_stored"}
 
 SYSTEM_PROMPT = """You are the code-synthesis backend of Rust in Time, a runtime that replaces hot, pure Python code with native code.
 You write one Cython 3 source file (.pyx) defining a function `rit_impl` that must be observably equivalent to the given Python code for every input it can receive.
@@ -53,7 +53,7 @@ COMMON_RULES = """Rules (CPython 3.13 is the specification):
 - Define `def rit_impl({params})` with exactly these positional parameters. Helper cdef functions, cdef
   classes and module-level constants are fine. Do not define names starting with `_rit` or named
   dispatch, raw, stats, set_fallback, set_comparator, set_event_handler, set_shadow, set_disabled, set_owner,
-  set_max_size, set_reference.
+  set_max_size, set_reference, set_stored.
 - Fallback: if `rit_impl` raises ANY exception, the runtime re-runs the original Python code, which is
   always correct (it is pure) but slower. So you never need to reproduce Python's exceptions: raising
   (IndexError from a bounds check, OverflowError from a C integer, TypeError, ...) is how you decline an
@@ -236,12 +236,13 @@ def _guard_lines(t, var: str, out: list, indent: str, ctr: list) -> None:
     raise ValueError(f"unsupported guard type {t!r}")
 
 
-def dispatcher_source(params: list, defaults: dict, signature: list, owner_guard: bool) -> str:
+def dispatcher_source(params: list, defaults: dict, signature: list, owner_guard: bool, stored: tuple = ()) -> str:
     """Cython source of the fixed dispatcher for ``rit_impl(params)``.
 
     ``defaults``: param -> Python literal source of a constant default. ``signature``: observed
     type per param ("Any" = unguarded object). ``owner_guard``: first param must be exactly the
-    class given to ``set_owner`` (methods)."""
+    class given to ``set_owner`` (methods). ``stored``: attributes of ``self`` that must hold, in its
+    instance dict, exactly the functions given to ``set_stored`` (the ones the native code assumes)."""
     plist = ", ".join(p + (f"={defaults[p]}" if p in defaults else "") for p in params)
     args = ", ".join(params)
     argtuple = f"({args},)" if params else "()"
@@ -249,6 +250,11 @@ def dispatcher_source(params: list, defaults: dict, signature: list, owner_guard
     ctr = [0]
     if owner_guard:
         guard.append(f"    if type({params[0]}) is not _rit_owner: return False")
+    if stored:
+        guard.append("    if _rit_stored is None: return False")
+        guard.append(f"    _rit_d = {params[0]}.__dict__")
+        for a in stored:
+            guard.append(f"    if _rit_d.get({a!r}) is not _rit_stored.get({a!r}, _rit_missing): return False")
     for p, t in zip(params[1:] if owner_guard else params, signature[1:] if owner_guard else signature):
         _guard_lines(rtypes.parse(t), p, guard, "    ", ctr)
     guard.append("    return True")
@@ -262,6 +268,8 @@ cdef object _rit_reference = None
 cdef object _rit_cmp = None
 cdef object _rit_event = None
 cdef object _rit_owner = None
+cdef object _rit_stored = None
+cdef object _rit_missing = object()
 cdef long long _rit_calls = 0
 cdef long long _rit_native_ok = 0
 cdef long long _rit_guard_fb = 0
@@ -314,6 +322,12 @@ def set_event_handler(f):
 def set_owner(c):
     global _rit_owner
     _rit_owner = c
+
+
+def set_stored(d):
+    """attribute -> the function the native code assumes ``self.<attribute>`` holds."""
+    global _rit_stored
+    _rit_stored = dict(d)
 
 
 def set_shadow(first, every):

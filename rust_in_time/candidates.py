@@ -218,7 +218,10 @@ class _Checker:
     def _fresh_names(self) -> set:
         """Locals whose every binding is a fresh object (safe to mutate)."""
         bindings: dict[str, list] = {}
+        skip = getattr(self, "skip", ())  # statements another analysis proved dead
         for n in ast.walk(self.f):
+            if id(n) in skip:
+                continue
             if isinstance(n, ast.Assign):
                 for t in n.targets:
                     if isinstance(t, ast.Name):
@@ -238,8 +241,8 @@ class _Checker:
                         for m in ast.walk(t):
                             if isinstance(m, ast.Name) and isinstance(m.ctx, ast.Store):
                                 bindings.setdefault(m.id, []).append(None)
-            elif isinstance(n, (ast.AnnAssign,)) and isinstance(n.target, ast.Name):
-                bindings.setdefault(n.target.id, []).append(n.value)
+            elif isinstance(n, (ast.AnnAssign,)) and isinstance(n.target, ast.Name) and n.value is not None:
+                bindings.setdefault(n.target.id, []).append(n.value)  # ``x: T`` alone binds nothing
             elif isinstance(n, (ast.For, ast.comprehension)):
                 for m in ast.walk(n.target):
                     if isinstance(m, ast.Name):

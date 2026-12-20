@@ -182,3 +182,19 @@ def test_cache_filling_argument_end_to_end(rit_home):
     assert es and es[0]["status"] == "active", (p.stderr, es and es[0].get("reason"))
     assert es[0]["validation"]["counts"].get("idempotent_state_changes", 0) > 0
     assert rit("run", str(script)).stdout == python_out(script)
+
+
+def test_stored_function_end_to_end(rit_home):
+    """Matcher.count calls self.eq, which holds the staticmethod _same (with *args) unless the caller
+    passed its own: the native version runs only while self.eq is that very function."""
+    script = REPO / "tests" / "data" / "cystored.py"
+    rit("profile", str(script), env=ENV)
+    p = rit("optimize", str(script), "--provider", f"manual:{REPO / 'tests' / 'manual_cy'}",
+            "--strategies", "cython", "--only", "Matcher.count", env=ENV)
+    es = [m for m in cache.all_entries() if m["qualname"] == "Matcher.count"]
+    assert es and es[0]["status"] == "active", (p.stderr, es and es[0].get("reason"))
+    assert [x["attr"] for x in es[0]["stored"]] == ["eq"] and es[0]["stored"][0]["qualname"] == "Matcher._same"
+    out = rit("run", str(script), env={"RIT_STATS": "1", "RIT_QUIET": ""})
+    assert out.stdout == python_out(script)
+    line = next(ln for ln in out.stderr.splitlines() if "Matcher.count:" in ln)
+    assert " 0 native" not in line and " 1 guard fallbacks" in line, line  # the lambda instance

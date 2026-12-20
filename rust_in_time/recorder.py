@@ -135,7 +135,12 @@ def attr_kind(obj, name: str) -> str | None:
         return "descriptor"  # data descriptors win over the instance dict
     d = getattr(obj, "__dict__", None)
     if isinstance(d, dict) and name in d:
-        return type_of(d[name])
+        v = d[name]
+        if isinstance(v, types.FunctionType) and "<" not in v.__qualname__:
+            # A function stored on the instance (``self.key = key_func``): which one, so a native
+            # version can be specialised for it behind an identity guard.
+            return f"func:{v.__module__}|{v.__qualname__}|{v.__code__.co_firstlineno}|{v.__code__.co_filename}"
+        return type_of(v)
     if v is _MISSING:
         return None
     if isinstance(v, types.FunctionType):

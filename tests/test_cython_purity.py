@@ -104,3 +104,53 @@ def test_profiler_tags_plain_namedtuples():
 
     assert _is_plain_namedtuple(P)
     assert not _is_plain_namedtuple(Sub) and not _is_plain_namedtuple(tuple) and not _is_plain_namedtuple(P(1, 2))
+
+
+SIG_SRC = textwrap.dedent('''
+    try:
+        import not_installed as accel
+    except ImportError:
+        accel = None
+
+
+    def pick(a, b):
+        out: list
+        if accel:
+            out = accel.zeros(3)
+        else:
+            out = []
+        for x in (a, b):
+            if x is not None:
+                out.append(x)
+        return out
+''')
+
+
+def _row(path, src, name, sigs, glob):
+    line = next(i for i, x in enumerate(src.splitlines(), 1) if x.startswith(f"def {name}("))
+    return {"id": f"{path}:{line}:{name}", "file": str(path), "line": line, "name": name, "qualname": name,
+            "module": "m", "ncalls": 1000, "tottime": 1.0, "cumtime": 1.0, "argnames": [],
+            "signatures": [{"sig": s, "count": 500} for s in sigs], "return_types": {"list[str]": 1000},
+            "callers": [], "globals": glob}
+
+
+def test_merged_signature_and_none_constant(tmp_path):
+    path = tmp_path / "m.py"
+    path.write_text(SIG_SRC)
+    glob = {"accel": {"kind": "const", "value": None}}
+    c = cc.analyze_unit(_row(path, SIG_SRC, "pick", [["str", "None"], ["None", "str"]], glob), settings())
+    assert c.eligible, c.reasons
+    assert c.signature == ["Any", "Any"]  # one native for both signatures
+    # With the optional module present, its branch is live and its call unknown.
+    c = cc.analyze_unit(_row(path, SIG_SRC, "pick", [["str", "None"]], {"accel": {"kind": "module",
+                                                                                   "module": "accel"}}), settings())
+    assert not c.eligible
+
+
+def test_merged_signature_falls_back_to_the_first(tmp_path):
+    _unit(tmp_path, "words", ["str", "None"], "list[str]")  # writes mod.py
+    path = tmp_path / "mod.py"
+    row = _row(path, SRC, "words", [["str", "None"], ["str", "Any"]],
+               {"WORD_RE": {"kind": "other", "type": "Pattern"}})
+    c = cc.analyze_unit(row, settings())
+    assert c.eligible and c.signature == ["str", "None"], c.reasons  # the stemmer branch stays out

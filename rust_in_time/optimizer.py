@@ -537,14 +537,15 @@ def _optimize_object_units(prof: dict, profile_dir: Path, opts: Options, provide
             req, u.defaults, u.kind == "method", provider, opts, work,
             validate=lambda so, modname, wd, u=u: validate_object_unit(so, modname, u, blobs_path, wd,
                                                                       opts.hypothesis_budget, extra),
-            feedback=lambda res: _failure_feedback(res, opts.share_inputs))
+            feedback=lambda res: _failure_feedback(res, opts.share_inputs),
+            stored=tuple(x["attr"] for x in u.stored))
         meta = {
             "qualname": u.qualname, "kind": u.kind, "backend": "cython", "file": u.file,
             "module": u.module if u.module != "__main__" else (target.get("module") or "__main__"),
             "line": u.line, "signature": u.signature, "return_type": u.return_type, "params": u.params,
             "source_hash": u.source_hash, "deps": u.deps, "deps_hash": u.deps_hash, "constants": u.constants,
             "specialized_from": u.specialized_from, "layers": u.layers, "external": u.external,
-            "bindings": u.bindings,
+            "bindings": u.bindings, "stored": u.stored,
             "material": material, "build": build_fingerprint(), "abi": abi_key(), "provider": provider.describe(),
             "cython": cb.cython_version(), "call_share": 1.0, "target": target, "warnings": u.warnings,
             "economics": {"est_saving_per_run": u.est_saving_per_run, "profiled_cumtime": u.cumtime,

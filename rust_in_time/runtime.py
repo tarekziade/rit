@@ -410,12 +410,19 @@ def install_method(cls, name: str, keys) -> None:
                 log(f"not installing {e['qualname']}: module constants changed ({', '.join(stale)})")
                 continue
             problem = _check_layers(cls, name, fn, e) or _check_external(e, g)
+            stored = {}
+            if not problem and e.get("stored"):
+                from .cython_candidates import resolve_stored
+
+                stored, problem = resolve_stored(e["stored"])
             if problem:
                 log(f"not installing {e['qualname']}: {problem}")
                 continue
             mod = _load_ext(e)
             mod.set_fallback(current)
             mod.set_owner(cls)
+            if stored:
+                mod.set_stored(stored)
             mod.set_comparator(strict_equal)
             mod.set_event_handler(partial(_on_event, key, e["qualname"]))
             mod.set_shadow(*shadow_policy(e, s))

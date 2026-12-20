@@ -76,8 +76,12 @@ class _CyChecker(_Checker):
 
     def __init__(self, func, facts: ModuleFacts, consts: dict, self_name: str | None, methods: dict,
                  fresh_helpers: frozenset = frozenset(), is_helper: bool = False, imported: dict | None = None,
-                 static: bool = False, none_params: frozenset = frozenset()):
+                 static: bool = False, none_params: frozenset = frozenset(), stored: frozenset = frozenset(),
+                 allow_varargs: bool = False):
         self.self_name = self_name
+        self.stored = stored                # self.<attr> holding a known function (identity-guarded)
+        self.used_stored: set[str] = set()
+        self.allow_varargs = allow_varargs  # *args of a stored function: an immutable tuple
         self.imported = imported or {}      # alias -> module-level function of another module (bundled)
         self.static = static                # a @staticmethod of the class (no receiver)
         self.fresh_helpers = fresh_helpers  # module functions that always return a new object
@@ -88,6 +92,8 @@ class _CyChecker(_Checker):
         self.warnings: list[str] = []
         self.used_objects: set[str] = set()
         super().__init__(func, facts, consts, set())
+        if allow_varargs and func.args.vararg is not None:
+            self.params.append(func.args.vararg.arg)
         for n in ast.walk(func):        # lambda / nested-function parameters and names are locals too
             if isinstance(n, (ast.Lambda, ast.FunctionDef)) and n is not func:
                 for a in n.args.posonlyargs + n.args.args + n.args.kwonlyargs:
@@ -113,12 +119,19 @@ class _CyChecker(_Checker):
         # Parameters the dispatcher's guard requires to be None: branches that only run when they are
         # not None are dead in the native version (a non-None call falls back to Python), so what they
         # do is not analysed.
+        # Likewise for a module constant recorded as None (``numpy = None`` when the import failed):
+        # its value is snapshotted and re-checked at install, so ``if numpy:`` never runs.
+        none_globals = {k for k, g in consts.items() if g.get("kind") == "const" and "value" in g
+                        and g["value"] is None and k not in self.params and k not in self.locals}
+        none_params = frozenset(none_params) | frozenset(none_globals)
         for n in ast.walk(func):
             if isinstance(n, ast.If):
                 dead = self._dead_branch(n.test, none_params)
                 if dead is not None:
                     for st in (n.body if dead else n.orelse):
                         self.skip.update(id(x) for x in ast.walk(st))
+        if self.skip:
+            self.fresh = self._fresh_names()  # bindings in dead branches do not count
 
     def run(self) -> None:
         f = self.f
@@ -127,7 +140,7 @@ class _CyChecker(_Checker):
         if f.decorator_list and not is_static:
             self.reject("decorated function or method")
         a = f.args
-        if a.vararg or a.kwarg or a.kwonlyargs:
+        if a.kwarg or a.kwonlyargs or (a.vararg and not self.allow_varargs):
             self.reject("uses *args/**kwargs/keyword-only arguments")
         if a.defaults and not all(isinstance(d, ast.Constant) for d in a.defaults):
             self.reject("non-constant default arguments")
@@ -260,6 +273,8 @@ class _CyChecker(_Checker):
             if self.self_name and isinstance(recv, ast.Name) and recv.id == self.self_name:
                 if attr in self.methods:
                     self.method_deps.add(attr)
+                elif attr in self.stored:
+                    self.used_stored.add(attr)
                 else:
                     self.reject(f"calls self.{attr}(), an object or method outside this class's own methods", node)
                 return
@@ -311,7 +326,10 @@ class _CyChecker(_Checker):
             self.reject(f"reference to unknown global '{n}'", node)
             return
         if self.facts.assign_counts.get(n, 0) != 1 or n in self.facts.global_decls:
-            if g.get("kind") != "module":
+            # Several module-level bindings (``try: import numpy`` / ``except ImportError: numpy =
+            # None``) are fine for a constant: its final value is snapshotted and re-checked at
+            # install. A function rebinding it (``global``) is not.
+            if g.get("kind") != "module" and (g.get("kind") != "const" or n in self.facts.global_decls):
                 self.reject(f"global '{n}' is not bound exactly once at module level", node)
                 return
         if g.get("kind") == "const":
@@ -351,6 +369,7 @@ class CyCandidate:
     layers: list = field(default_factory=list)       # other MRO classes of a specialisation
     external: list = field(default_factory=list)     # other modules whose functions are bundled
     bindings: list = field(default_factory=list)     # import bindings of those functions
+    stored: list = field(default_factory=list)       # functions stored on self, identity-guarded
     has_loop: bool = False
     est_saving_per_run: float = 0.0
     est_opt_cost: float = 0.0
@@ -366,7 +385,8 @@ class CyCandidate:
                 "source_hash": self.source_hash, "deps_hash": self.deps_hash, "constants": self.constants,
                 "signature": self.signature, "return_type": self.return_type,
                 **({"specialized_from": self.specialized_from, "layers": self.layers} if self.layers else {}),
-                **({"external": self.external, "bindings": self.bindings} if self.bindings else {})}
+                **({"external": self.external, "bindings": self.bindings} if self.bindings else {}),
+                **({"stored": self.stored} if self.stored else {})}
 
     def to_json(self) -> dict:
         d = asdict(self)
@@ -541,6 +561,81 @@ def _norm_module(mod: str | None) -> str:
     return "__main__" if mod in (None, "__main__") else mod
 
 
+def _stored_node(sf: ModuleFacts, qual: str, line: int):
+    if "." in qual:
+        return _find_class_method(sf, qual, line)[1]
+    node = sf.functions.get(qual)
+    return node if node is not None and line in [node.lineno] + [d.lineno for d in node.decorator_list] else None
+
+
+def resolve_stored(stored: list) -> tuple[dict, str | None]:
+    """At install/validation time: attribute -> the live function each stored-function record names,
+    or a problem when it cannot be found or its source changed since optimisation."""
+    import importlib
+    import types
+
+    out = {}
+    for x in stored:
+        try:
+            obj = importlib.import_module(x["module"])
+            for part in x["qualname"].split("."):
+                obj = getattr(obj, part)  # a staticmethod resolves to its function
+        except Exception as e:  # noqa: BLE001
+            return {}, f"cannot resolve {x['module']}.{x['qualname']}: {e}"
+        if not isinstance(obj, types.FunctionType) or \
+                os.path.realpath(obj.__code__.co_filename) != os.path.realpath(x["file"]):
+            return {}, f"{x['module']}.{x['qualname']} is no longer the analysed function"
+        sf = module_facts(x["file"])
+        node = _stored_node(sf, x["qualname"], x["line"]) if sf is not None else None
+        if node is None or node_hash(node) != x["source_hash"]:
+            return {}, f"{x['qualname']} changed since optimisation"
+        out[x["attr"]] = obj
+    return out, None
+
+
+def _check_stored(attr: str, desc: str, ctx) -> tuple:
+    """A function stored on self, as recorded (``module|qualname|line|file``): (problem, cache entry,
+    context chunk). Only a self-contained function qualifies: a module-level function or a
+    staticmethod, that calls nothing but builtins and reads no globals."""
+    try:
+        module, qual, line, path = desc.split("|", 3)
+        line = int(line)
+    except ValueError:
+        return "unreadable record", None, None
+    sf = module_facts(path)
+    if sf is None:
+        return f"source of {qual} unavailable", None, None
+    node = _stored_node(sf, qual, line)
+    if node is None:
+        return f"{qual} not found at module or class level", None, None
+    if node.decorator_list and not (len(node.decorator_list) == 1 and isinstance(node.decorator_list[0], ast.Name)
+                                    and node.decorator_list[0].id == "staticmethod"):
+        return f"{qual} is decorated", None, None
+    lf, cs, fresh, imps = ctx(sf)
+    chk = _CyChecker(node, lf, cs, None, {}, fresh, imported=imps, static=True, allow_varargs=True)
+    chk.run()
+    if chk.reasons:
+        return f"in {qual}(): {chk.reasons[0]}", None, None
+    if chk.deps or chk.method_deps or chk.used_consts or chk.used_objects:
+        return f"{qual}() calls other functions or reads globals", None, None
+    entry = {"attr": attr, "module": module, "qualname": qual, "line": line, "file": path,
+             "source_hash": node_hash(node)}
+    chunk = (f"# ---- self.{attr} ----\n# rit_impl is called only when `self.{attr}` is this function "
+             f"({module}.{qual}); calling it or inlining what it does are both fine.\n"
+             + (ast.get_source_segment(sf.source, node) or ""))
+    return None, entry, chunk
+
+
+def merged_signature(sigs: list) -> list | None:
+    """The observed signatures merged position by position ("Any" where they differ), or None when
+    that is the first signature itself or the arities differ."""
+    rows = [x["sig"] for x in sigs]
+    if len({len(r) for r in rows}) != 1:
+        return None
+    merged = [r0 if all(r[i] == r0 for r in rows) else "Any" for i, r0 in enumerate(rows[0])]
+    return None if merged == rows[0] else merged
+
+
 def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 45.0,
                  file_globals: dict | None = None, receiver: str | None = None) -> CyCandidate:
     """Analyse one function or method. ``file_globals``: realpath -> recorded globals of that file.
@@ -552,6 +647,18 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 45.0,
     file_globals = file_globals or {}
     qual = row.get("qualname", row["name"])
     kind = "method" if "." in qual else "function"
+    # Several observed signatures: one native for all of them, with "Any" where they differ, if the
+    # code stays pure with every branch live; otherwise the most frequent signature alone.
+    sigs = row.get("signatures") or []
+    if len(sigs) > 1 and not row.get("_rit_one_sig"):
+        merged = merged_signature(sigs)
+        if merged is not None:
+            mrow = {**row, "_rit_one_sig": True,
+                    "signatures": [{"sig": merged, "count": sum(x.get("count", 0) for x in sigs)}]}
+            mc = analyze_unit(mrow, s, per_strategy_cost, file_globals, receiver)
+            if mc.eligible:
+                return mc
+        row = {**row, "_rit_one_sig": True}
     c = CyCandidate(fid=row["id"], file=row["file"], qualname=qual, kind=kind, module=row.get("module"),
                     line=row["line"], params=list(row.get("argnames", [])), defaults={}, signature=[],
                     return_type="Any", path="object", ncalls=row["ncalls"], tottime=row["tottime"],
@@ -683,6 +790,14 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 45.0,
             else:
                 shadowed.add(name)
     mnodes = {n: m for n, (_, m) in methods.items()}
+    # Attributes that mostly held the same plain function (``self.test_func = test_func or
+    # self._ident``): the dispatcher checks its identity, other values take the original path.
+    stored_kinds = {}
+    if kind == "method":
+        for attr, kinds in (row.get("self_attrs") or {}).items():
+            top, n = max(kinds.items(), key=lambda kv: kv[1])
+            if top.startswith("func:") and n >= 0.8 * sum(kinds.values()) and attr not in methods:
+                stored_kinds[attr] = top[5:]
     seen_m: dict[str, _CyChecker] = {}
     seen_f: dict[tuple, _CyChecker] = {}   # (realpath, name)
     root_key = (os.path.realpath(row["file"]), fnode.name)
@@ -703,7 +818,7 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 45.0,
             if static and name == fnode.name:
                 c.reasons.append("a staticmethod (served inside the methods that call it)")
             chk = _CyChecker(m, lf, cs, None if static else (sp[0] if sp else None), mnodes, fresh,
-                             imported=imps, static=static)
+                             imported=imps, static=static, stored=frozenset(stored_kinds))
             chk.run()
             seen_m[name] = chk
             prefix = "" if name == fnode.name else f"in {name}(): "
@@ -727,6 +842,15 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 45.0,
             if lf.assign_counts.get(name, 0) != 1:
                 c.reasons.append(f"helper {name}() is rebound at module level")
             todo_f.extend(resolve(lf, d) for d in chk.deps)
+
+    stored_chunks = []
+    for attr in sorted(set().union(*(ch.used_stored for ch in seen_m.values())) if seen_m else ()):
+        problem, entry, chunk = _check_stored(attr, stored_kinds[attr], ctx)
+        if problem:
+            c.reasons.append(f"self.{attr}: {problem}")
+        else:
+            c.stored.append(entry)
+            stored_chunks.append(chunk)
 
     def fkey(ch: _CyChecker, callee: str) -> tuple:
         tf, real = resolve(ch.facts, callee)
@@ -854,6 +978,8 @@ def analyze_unit(row: dict, s: Settings, per_strategy_cost: float = 45.0,
             lf = lys[0][1].facts
             chunks.append(f"# ---- module {lys[0][1].module} ----\n" + module_part(lf, lys[0][1].module, classes))
         c.context = "\n\n".join(chunks + ext_parts)
+    if stored_chunks:
+        c.context = "\n\n".join([c.context] + stored_chunks)
     c.eligible = not c.reasons
     estimate(c, s, per_strategy_cost)
     return c

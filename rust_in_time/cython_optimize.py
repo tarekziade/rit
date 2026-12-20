@@ -24,7 +24,8 @@ from .config import log, settings, sha256
 
 
 def synthesize_cython(req: cb.CythonRequest, defaults: dict, owner_guard: bool, provider, opts, workroot: Path,
-                      validate: Callable[[Path, str, Path], dict], feedback: Callable[[dict], str]):
+                      validate: Callable[[Path, str, Path], dict], feedback: Callable[[dict], str],
+                      stored: tuple = ()):
     """Return (result dict or None, attempt logs). ``validate(so, modname, workdir) -> result``."""
     from .optimizer import AttemptLog
     from .providers import ProviderError
@@ -59,11 +60,11 @@ def synthesize_cython(req: cb.CythonRequest, defaults: dict, owner_guard: bool, 
             prompt = req.repair(src, "The memory-safety/capability scanner rejected the file:\n" + "\n".join(problems))
             continue
         try:
-            disp = cb.dispatcher_source(req.params, defaults, req.signature, owner_guard)
+            disp = cb.dispatcher_source(req.params, defaults, req.signature, owner_guard, stored)
         except ValueError as e:  # unsupported guard type: a RiT limitation, not the model's
             al.stage, al.detail = "build", f"dispatcher error (RiT): {e}"
             return None, logs
-        modname = f"rit_cy_{sha256(src + ','.join(req.signature))[:16]}"
+        modname = f"rit_cy_{sha256(src + ','.join(req.signature) + ','.join(stored))[:16]}"
         br = cb.build(src + disp, modname, wd / "out")
         al.build_seconds = br.seconds
         (wd / "build.log").write_text(br.log)
@@ -99,7 +100,8 @@ def validate_object_unit(so: Path, modname: str, unit, blobs_path: Path, workdir
     """Run the object validator in the sandbox."""
     job = {"file": unit.file, "module": unit.module, "qualname": unit.qualname, "kind": unit.kind,
            "so_path": str(so), "modname": modname, "signature": unit.signature,
-           "samples_path": str(blobs_path), "hypothesis_budget": budget, "sys_path": extra_paths}
+           "samples_path": str(blobs_path), "hypothesis_budget": budget, "sys_path": extra_paths,
+           "stored": getattr(unit, "stored", [])}
     idx = cache.load_index()
     if idx.get("files"):
         job["installed_index"] = idx

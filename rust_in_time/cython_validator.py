@@ -71,6 +71,13 @@ class ObjValidator:
         self.mod.set_comparator(rtypes.strict_equal)
         if self.owner is not None:
             self.mod.set_owner(self.owner)
+        if job.get("stored"):
+            from .cython_candidates import resolve_stored
+
+            fns, problem = resolve_stored(job["stored"])
+            if problem:
+                raise RuntimeError(problem)
+            self.mod.set_stored(fns)
         self.sig = job["signature"]
         self.plain_idx = [i for i, t in enumerate(self.sig) if t != "Any"]
         self.timeout = job.get("call_timeout", 2.0)
