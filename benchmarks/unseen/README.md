@@ -17,3 +17,7 @@ for f in td nxw sqlw dfl; do rit tune $f.py; done
 ```
 
 Results are in `results.json`.
+
+`upstream/` holds the `rit suggest --upstream` reports for `td.py`, `nxw.py` and `dfl.py`: plain-Python
+changes to propose to the libraries, checked on recorded inputs and against each library's own test
+suite (RESEARCH.md §4.19).

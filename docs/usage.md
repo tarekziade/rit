@@ -13,7 +13,7 @@
 | `rit optimize [app.py]` | synthesise (strategies `literal,optimized,cython`), build, validate, cache |
 | `rit tune app.py [args]` | profile and optimise in rounds: each round re-profiles with the previous rounds' natives installed, so the next hotspot gets its turn; stops when a round finds nothing new worth optimising (`RIT_TUNE_ROUNDS`, default 3) |
 | `rit report [app.py]` | hotspots, eligibility reasons, economics, cache entries, runs |
-| `rit suggest [app.py] [--apply --min-speedup X]` | faster pure-Python versions of the project's optimised functions, checked against the original; third-party hotspots listed as upstream bottlenecks |
+| `rit suggest [app.py] [--apply --min-speedup X] [--upstream]` | faster pure-Python versions of the project's optimised functions, checked against the original; with `--upstream`, of libraries' functions too, as changes to propose to their maintainers |
 | `rit cache list / show KEY / disable KEY / enable KEY / rm KEY / clear / gc` | manage optimisations |
 | `rit config get / set KEY VALUE` | persistent settings |
 
@@ -67,11 +67,22 @@ rit suggest app.py                                 # Markdown report with diffs
 rit suggest app.py --min-speedup 1.25 --apply      # write them into the project's files
 ```
 
+Methods and functions that take objects are reviewed too: the checker calls them with the recorded
+instances and objects, generates the plain-data arguments around them, and compares the state of
+`self` and every argument after the call, pickled.
+
 `--apply` edits only project files tracked by git with no uncommitted changes (`git diff` shows the
-change, `git checkout` undoes it; `--force` skips that check), and only functions unchanged since
-validation. Installed packages, `.venv/` and the standard library are never rewritten, and their
-functions are never sent to the model: they are listed as **upstream bottlenecks**, with RiT's
-verdict on each, since native hot-swapping already serves them. Testing is not proof: review the diffs.
+change, `git checkout` undoes it; `--force` skips that check), and only top-level functions unchanged
+since validation (a method's diff is shown, to apply by hand). Testing is not proof: review the diffs.
+
+**Libraries: `--upstream`.** By default, functions of installed packages and the standard library are
+never sent to the model: they are listed as **upstream bottlenecks**, with RiT's verdict on each,
+since native hot-swapping already serves them. `rit suggest app.py --upstream` reviews them as well
+and reports them in their own section, **Improvements to propose upstream**, as diffs against the
+installed file. RiT never writes them into an installed package: run the library's own test suite
+on a change, and read it, before proposing it. On textdistance and networkx it found changes that
+pass both libraries' suites and speed up the workloads 2.38× and 1.24× in plain Python
+([RESEARCH.md](../RESEARCH.md) §4.19).
 
 **Step-by-step demo on a real project:** [demo-hf-docsearch.md](demo-hf-docsearch.md)
 profiles, optimises and then `rit suggest --apply`s a pure-Python embedder, with every command and

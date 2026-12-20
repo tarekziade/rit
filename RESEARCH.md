@@ -1113,6 +1113,75 @@ the 13-minute pipeline twice more for nothing. A skipped unit no longer counts.
   that the call has no side effects (the native code may run it twice), which both fail, and the
   time is inside the callee, so compiling the caller around an opaque call would gain nothing.
 
+### 4.19 Improvements to propose upstream (`rit suggest --upstream`)
+
+**Question.** RiT's natives for the unseen libraries (§4.18) run 1.5×–35× faster than the library code.
+Is part of that an idea a maintainer could take back into the library's own Python?
+
+**What was missing.** `rit suggest` sent no third-party function to the model, and it skipped methods
+and functions taking objects. Every function RiT compiled in these libraries is one or the other
+(`Levenshtein._cycled`, `DamerauLevenshtein._pure_python_restricted`,
+`SequenceMatcher.find_longest_match` are methods; networkx's `_single_source_shortest_path_basic`
+takes a graph), so nothing could be reviewed. The checker now:
+
+- calls a method's suggestion, a plain function taking `self`, with the recorded instance;
+- compares arguments and results by pickled state when `==` is not enough (objects compare by identity);
+- generates the plain-data arguments with Hypothesis and draws the objects from the recorded ones.
+
+`--upstream` reviews library functions and reports them in their own section, as diffs against the
+installed file, never applied. `--apply` still writes only top-level functions of the project.
+
+**Run.** The §4.18 cache, `rit suggest --upstream --provider claude`, $0.38 for four functions.
+
+| function | verdict | plain-Python speedup on recorded inputs | RiT's native |
+|---|---|---|---|
+| textdistance `Levenshtein._cycled` | improved | 5.4× (3.1×–7.3× per input) | 28.6× |
+| textdistance `DamerauLevenshtein._pure_python_restricted` | improved | 2.8× (2.4×–2.9×) | 34.8× |
+| networkx `_single_source_shortest_path_basic` | improved | 1.6× (1.5×–1.8×) | 2.2× |
+| difflib `SequenceMatcher.find_longest_match` | only compilation helps | | 3.9× |
+
+**Each library's own tests**, with the suggestions spliced into a copy of the library:
+
+- **textdistance 4.6.3:** 418 passed and 12 failed; unpatched, 417 and 13. Every failure is in
+  `test_external.py`, which cannot import today's releases of the libraries it compares against.
+  Coverage shows the suite runs both new fast paths; `_cycled`'s general path (inputs other than two
+  `str`, or a custom `test_func`) is not run by any test.
+- **networkx 3.7:** the full suite gives 8,064 passed, 355 skipped and 741 xfailed, patched and unpatched.
+
+**End to end, plain CPython, no RiT** (median of 3, identical output):
+
+| workload | original | with the suggestions | RiT's natives (§4.18) |
+|---|---|---|---|
+| `td.py` (textdistance) | 1.93 s | 0.81 s (**2.38×**) | 5.41× |
+| `nxw.py` (networkx) | 1.15 s | 0.93 s (**1.24×**) | 1.50× |
+
+**What the changes are.**
+
+- `_cycled`: for two `str` with the default test function, it trims the common prefix and suffix and
+  runs Myers/Hyyrö bit-parallel Levenshtein on Python integers: O(n) big-int steps instead of O(m·n)
+  interpreted cells. The default test function builds a set on every call, which made the original slow.
+- `_pure_python_restricted`: three rolling list rows instead of a dict keyed by `(i, j)` tuples, plus `==`
+  for single characters. Memory goes from O(m·n) to O(n).
+- networkx: for the four core graph classes, BFS over the raw `_adj` dicts, one `dict.get` per edge,
+  and the stack doubling as the queue. Same O(V+E).
+
+**Independent confirmation.** textdistance PR #122 (opened 2026-11-25 by someone else, unreviewed)
+rewrites the same two methods: the same rolling rows for `_pure_python_restricted`, which it measures at
+about 7.5×, and reused rows for `_cycled` (about 1.34×). RiT's version of `_cycled` goes further,
+with the bit-parallel algorithm. The two were not run side by side here.
+
+**Not ready to send as they are.** RiT checks behaviour, not what a reviewer wants to see:
+
+- The suggestions drop the type annotations and docstrings.
+- `_cycled` recognises the default test function by its `__qualname__` string and deletes the numpy
+  branch, because numpy was not installed when the inputs were recorded. The result is the same
+  (it returns `int(...)` either way), but it removes a code path silently.
+- The networkx change reads the private `_adj`, which networkx's own code does, but a reviewer will ask.
+
+So `--upstream` finds where a library can be faster and proves a candidate on real inputs and on the
+library's tests, but a person still writes the patch. Next steps: ask the model to keep the signature,
+annotations and docstring, and record inputs with optional dependencies installed.
+
 ## 5. Runtime interception: options evaluated
 
 | mechanism | can substitute? | covers existing references? | per-call cost | verdict |
