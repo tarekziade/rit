@@ -79,3 +79,22 @@ def test_linux_sandbox_is_probed(monkeypatch, bwrap_ok, unshare_ok, expected):
         assert sandbox.mechanism() == expected
     finally:
         sandbox._linux_mechanism.cache_clear()
+
+
+@pytest.mark.skipif(sandbox.mechanism() != "bwrap", reason="Linux bwrap sandbox only")
+def test_bwrap_blocks_writes_and_network(tmp_path):
+    """bwrap mounts / read-only and unshares the network. Unlike the macOS profile, it does not hide
+    the home directory from reads (docs/limitations.md)."""
+    victim = Path.home() / ".rit-sandbox-probe"
+    code = (
+        "import socket\n"
+        "r = []\n"
+        f"try:\n  open({str(victim)!r}, 'w').write('x'); r.append('write-home')\nexcept OSError: pass\n"
+        f"try:\n  open({str(tmp_path / 'ok.txt')!r}, 'w').write('x'); r.append('write-allowed')\nexcept OSError: pass\n"
+        "try:\n  socket.create_connection(('1.1.1.1', 80), timeout=2); r.append('net')\nexcept OSError: pass\n"
+        "print(','.join(r))\n"
+    )
+    p, mech = sandbox.run([sys.executable, "-I", "-c", code], writable=[tmp_path], timeout=60)
+    assert mech == "bwrap"
+    assert p.stdout.strip() == "write-allowed", p.stdout + p.stderr
+    assert not victim.exists()
